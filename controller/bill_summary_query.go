@@ -13,21 +13,49 @@ import (
 )
 
 type billSummaryItemDTO struct {
-	Date                string  `json:"date"`
-	Username            string  `json:"username"`
-	ChannelId           int     `json:"channel_id"`
-	TokenName           string  `json:"token_name"`
-	ModelName           string  `json:"model_name"`
-	BillingRecords      int     `json:"billing_records"`
-	RequestCount        int     `json:"request_count"`
-	ListAmountUSD       float64 `json:"list_amount_usd"`
-	AmountUSD           float64 `json:"amount_usd"`
-	ExchangeRate        float64 `json:"exchange_rate"`
-	AmountCNY           float64 `json:"amount_cny"`
-	PromptTokens        int     `json:"prompt_tokens"`
-	CompletionTokens    int     `json:"completion_tokens"`
-	CacheReadTokens     int     `json:"cache_read_tokens"`
-	CacheCreationTokens int     `json:"cache_creation_tokens"`
+	Date     string `json:"date"`
+	Username string `json:"username"`
+	// ChannelId 客户本人的账单为 nil，不输出渠道。
+	ChannelId           *int     `json:"channel_id,omitempty"`
+	TokenName           string   `json:"token_name"`
+	ModelName           string   `json:"model_name"`
+	BillingRecords      int      `json:"billing_records"`
+	RequestCount        int      `json:"request_count"`
+	ListAmountUSD       float64  `json:"list_amount_usd"`
+	AmountUSD           float64  `json:"amount_usd"`
+	ExchangeRate        float64  `json:"exchange_rate"`
+	AmountCNY           float64  `json:"amount_cny"`
+	PromptTokens        int      `json:"prompt_tokens"`
+	CompletionTokens    int      `json:"completion_tokens"`
+	CacheReadTokens     int      `json:"cache_read_tokens"`
+	CacheCreationTokens int      `json:"cache_creation_tokens"`
+	DiscountRatio       *float64 `json:"discount_ratio"`
+	RatioSource         string   `json:"ratio_source"`
+	// BucketEnd 标记时段（日/周/月）的最后一行，BucketTotal 是该时段的合计，前端据此插小计行。
+	BucketEnd   bool                  `json:"bucket_end,omitempty"`
+	BucketTotal *billSummaryBucketDTO `json:"bucket_total,omitempty"`
+}
+
+// billSummaryBucketDTO 一个时段的合计。
+type billSummaryBucketDTO struct {
+	RequestCount        int      `json:"request_count"`
+	PromptTokens        int      `json:"prompt_tokens"`
+	CompletionTokens    int      `json:"completion_tokens"`
+	CacheReadTokens     int      `json:"cache_read_tokens"`
+	CacheCreationTokens int      `json:"cache_creation_tokens"`
+	ListAmountUSD       float64  `json:"list_amount_usd"`
+	AmountUSD           float64  `json:"amount_usd"`
+	AmountCNY           float64  `json:"amount_cny"`
+	DiscountRatio       *float64 `json:"discount_ratio"`
+}
+
+// billDiscountRatio 折扣 = 应付 ÷ 刊例；刊例为 0（免费或无定价）时返回 nil，界面不显示。
+func billDiscountRatio(quota int, listQuota float64) *float64 {
+	if listQuota == 0 {
+		return nil
+	}
+	ratio := roundTo6(float64(quota) / listQuota)
+	return &ratio
 }
 
 type billSummaryTotalsDTO struct {
@@ -51,10 +79,12 @@ type billSummaryPageDTO struct {
 }
 
 // buildBillSummaryPage converts an aggregation into one page of items plus
-// full totals across every group (independent of paging).
+// full totals across every group (independent of paging). The last row of
+// each period carries that period's totals for the subtotal row.
 func buildBillSummaryPage(agg *billSummaryAgg, exchangeRate float64, page, pageSize int) billSummaryPageDTO {
 	keys := agg.sortedKeys()
 	var totals billSummaryTotalsDTO
+	buckets := make(map[string]*billSummaryRow)
 	for _, k := range keys {
 		r := agg.rows[k]
 		usd := roundTo6(float64(r.Quota) / common.QuotaPerUnit)
@@ -67,42 +97,63 @@ func buildBillSummaryPage(agg *billSummaryAgg, exchangeRate float64, page, pageS
 		totals.TotalCompletionTokens += r.CompletionTokens
 		totals.TotalCacheReadTokens += r.CacheReadTokens
 		totals.TotalCacheCreationTokens += r.CacheCreationTokens
+		bucket := buckets[k.Day]
+		if bucket == nil {
+			bucket = &billSummaryRow{}
+			buckets[k.Day] = bucket
+		}
+		bucket.merge(r)
 	}
 	totals.TotalAmountUSD = roundTo6(totals.TotalAmountUSD)
 	totals.TotalAmountCNY = roundTo6(totals.TotalAmountCNY)
 	totals.TotalListAmountUSD = roundTo6(totals.TotalListAmountUSD)
 
-	start := (page - 1) * pageSize
-	if start < 0 {
-		start = 0
-	}
-	end := start + pageSize
-	items := make([]billSummaryItemDTO, 0, pageSize)
-	if start < len(keys) {
-		if end > len(keys) {
-			end = len(keys)
+	start := min(max((page-1)*pageSize, 0), len(keys))
+	end := min(start+pageSize, len(keys))
+	items := make([]billSummaryItemDTO, 0, end-start)
+	for i := start; i < end; i++ {
+		k := keys[i]
+		r := agg.rows[k]
+		usd := roundTo6(float64(r.Quota) / common.QuotaPerUnit)
+		item := billSummaryItemDTO{
+			Date:                billPeriodLabel(k.Day, agg.granularity),
+			Username:            k.Username,
+			TokenName:           k.TokenName,
+			ModelName:           k.ModelName,
+			BillingRecords:      r.BillingRecords,
+			RequestCount:        r.RequestCount,
+			ListAmountUSD:       roundTo6(r.ListQuota / common.QuotaPerUnit),
+			AmountUSD:           usd,
+			ExchangeRate:        exchangeRate,
+			AmountCNY:           roundTo6(usd * exchangeRate),
+			PromptTokens:        r.PromptTokens,
+			CompletionTokens:    r.CompletionTokens,
+			CacheReadTokens:     r.CacheReadTokens,
+			CacheCreationTokens: r.CacheCreationTokens,
+			DiscountRatio:       billDiscountRatio(r.Quota, r.ListQuota),
+			RatioSource:         r.ratios.source(),
 		}
-		for _, k := range keys[start:end] {
-			r := agg.rows[k]
-			usd := roundTo6(float64(r.Quota) / common.QuotaPerUnit)
-			items = append(items, billSummaryItemDTO{
-				Date:                billPeriodLabel(k.Day, agg.granularity),
-				Username:            k.Username,
-				ChannelId:           k.ChannelId,
-				TokenName:           k.TokenName,
-				ModelName:           k.ModelName,
-				BillingRecords:      r.BillingRecords,
-				RequestCount:        r.RequestCount,
-				ListAmountUSD:       roundTo6(r.ListQuota / common.QuotaPerUnit),
-				AmountUSD:           usd,
-				ExchangeRate:        exchangeRate,
-				AmountCNY:           roundTo6(usd * exchangeRate),
-				PromptTokens:        r.PromptTokens,
-				CompletionTokens:    r.CompletionTokens,
-				CacheReadTokens:     r.CacheReadTokens,
-				CacheCreationTokens: r.CacheCreationTokens,
-			})
+		if !agg.mergeChannel {
+			channelId := k.ChannelId
+			item.ChannelId = &channelId
 		}
+		if i == len(keys)-1 || keys[i+1].Day != k.Day {
+			bucket := buckets[k.Day]
+			bucketUSD := roundTo6(float64(bucket.Quota) / common.QuotaPerUnit)
+			item.BucketEnd = true
+			item.BucketTotal = &billSummaryBucketDTO{
+				RequestCount:        bucket.RequestCount,
+				PromptTokens:        bucket.PromptTokens,
+				CompletionTokens:    bucket.CompletionTokens,
+				CacheReadTokens:     bucket.CacheReadTokens,
+				CacheCreationTokens: bucket.CacheCreationTokens,
+				ListAmountUSD:       roundTo6(bucket.ListQuota / common.QuotaPerUnit),
+				AmountUSD:           bucketUSD,
+				AmountCNY:           roundTo6(bucketUSD * exchangeRate),
+				DiscountRatio:       billDiscountRatio(bucket.Quota, bucket.ListQuota),
+			}
+		}
+		items = append(items, item)
 	}
 	return billSummaryPageDTO{Items: items, Total: len(keys), Page: page, PageSize: pageSize, Summary: totals}
 }
@@ -132,19 +183,21 @@ func billSummaryRate(c *gin.Context) float64 {
 	return rate
 }
 
-// QueryBillSummaryAll — admin, may filter by username/channel.
+// QueryBillSummaryAll — admin; filters by user_id (or the legacy username) and channel.
 func QueryBillSummaryAll(c *gin.Context) {
 	start, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	end, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
 	channel, _ := strconv.Atoi(c.Query("channel"))
+	userId, _ := strconv.Atoi(c.Query("user_id"))
 	page, pageSize := parseBillSummaryPaging(c)
 	rate := billSummaryRate(c)
 
 	agg := newBillSummaryAgg()
 	agg.granularity = normalizeBillGranularity(c.Query("granularity"))
+	agg.external = c.Query("bill_mode") == "external"
 	maxRows := model.LogExportMaxRows("xlsx")
 	_, err := model.GetAllLogsForExport(model.LogTypeUnknown, start, end,
-		c.Query("model_name"), c.Query("username"), 0, c.Query("token_name"),
+		c.Query("model_name"), c.Query("username"), userId, c.Query("token_name"),
 		channel, c.Query("group"), "", maxRows, func(batch []*model.Log) error {
 			agg.addBatch(batch)
 			return nil
@@ -170,6 +223,8 @@ func QueryBillSummarySelf(c *gin.Context) {
 
 	agg := newBillSummaryAgg()
 	agg.granularity = normalizeBillGranularity(c.Query("granularity"))
+	agg.external = c.Query("bill_mode") == "external"
+	agg.mergeChannel = true
 	maxRows := model.LogExportMaxRows("xlsx")
 	_, err := model.GetUserLogsForExport(userId, model.LogTypeUnknown, start, end,
 		c.Query("model_name"), c.Query("token_name"), c.Query("group"), "", maxRows,

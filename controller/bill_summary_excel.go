@@ -31,29 +31,26 @@ type billSheetLayout struct {
 	widths  []float64
 }
 
-func billDailyLayout(external bool) billSheetLayout {
-	if external {
-		return billSheetLayout{
-			prefix: billDailySheetPrefix,
-			headers: []string{
-				"日期", "用户名", "模型名称", "刊例价", "专属倍率",
-				"计费记录", "请求数", "刊例价金额(美元)",
-				"汇总金额(美元)", "汇率", "汇总金额(人民币)",
-				"输入tokens", "输出tokens", "缓存读取tokens", "缓存创建tokens",
-			},
-			widths: []float64{14, 16, 22, 10, 10, 10, 10, 16, 16, 8, 18, 12, 12, 16, 16},
-		}
+// billDailyLayout 账单明细表的列：对外口径不出渠道和令牌，客户本人的账单不出渠道。
+func billDailyLayout(withChannel, withToken bool) billSheetLayout {
+	headers := []string{"日期", "用户名"}
+	widths := []float64{14, 16}
+	if withChannel {
+		headers = append(headers, "渠道ID")
+		widths = append(widths, 10)
 	}
-	return billSheetLayout{
-		prefix: billDailySheetPrefix,
-		headers: []string{
-			"日期", "用户名", "渠道ID", "令牌名称", "模型名称", "刊例价", "专属倍率",
-			"计费记录", "请求数", "刊例价金额(美元)",
-			"汇总金额(美元)", "汇率", "汇总金额(人民币)",
-			"输入tokens", "输出tokens", "缓存读取tokens", "缓存创建tokens",
-		},
-		widths: []float64{14, 16, 10, 16, 22, 10, 10, 10, 10, 16, 16, 8, 18, 12, 12, 16, 16},
+	if withToken {
+		headers = append(headers, "令牌名称")
+		widths = append(widths, 16)
 	}
+	headers = append(headers,
+		"模型名称", "刊例价", "专属倍率",
+		"计费记录", "请求数", "刊例价金额(美元)",
+		"汇总金额(美元)", "汇率", "汇总金额(人民币)",
+		"输入tokens", "输出tokens", "缓存读取tokens", "缓存创建tokens",
+	)
+	widths = append(widths, 22, 10, 10, 10, 10, 16, 16, 8, 18, 12, 12, 16, 16)
+	return billSheetLayout{prefix: billDailySheetPrefix, headers: headers, widths: widths}
 }
 
 type billExcelStyles struct {
@@ -149,6 +146,8 @@ func writeBillSummarySheets(f *excelize.File, agg *billSummaryAgg, exchangeRate 
 		return err
 	}
 	keys := agg.sortedKeys()
+	withChannel := !agg.external && !agg.mergeChannel
+	withToken := !agg.external
 
 	money := func(v float64) excelize.Cell {
 		return excelize.Cell{Value: roundTo6(v), StyleID: styles.money}
@@ -159,8 +158,11 @@ func writeBillSummarySheets(f *excelize.File, agg *billSummaryAgg, exchangeRate 
 		r := agg.rows[k]
 		usd := float64(r.Quota) / common.QuotaPerUnit
 		row := []any{billPeriodLabel(k.Day, agg.granularity), k.Username}
-		if !agg.external {
-			row = append(row, k.ChannelId, k.TokenName)
+		if withChannel {
+			row = append(row, k.ChannelId)
+		}
+		if withToken {
+			row = append(row, k.TokenName)
 		}
 		// 刊例价/专属倍率：旧日志无定价键时留空，不写 0（避免误读为免费）。
 		var listPrice, ratio any
@@ -177,5 +179,5 @@ func writeBillSummarySheets(f *excelize.File, agg *billSummaryAgg, exchangeRate 
 		)
 		dailyRows = append(dailyRows, row)
 	}
-	return writeBillRowsSheet(f, billDailyLayout(agg.external), styles, dailyRows)
+	return writeBillRowsSheet(f, billDailyLayout(withChannel, withToken), styles, dailyRows)
 }

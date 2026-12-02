@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/model"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -353,4 +355,22 @@ func TestBillSummaryAgg_TieredExprDefaultsToFirstTier(t *testing.T) {
 	if !r.hasPrice || r.ListPriceUSD != 1.25 {
 		t.Fatalf("list price = %v, want 1.25 (first tier fallback)", r.ListPriceUSD)
 	}
+}
+
+// 客户本人的导出：明细表没有「渠道ID」列，仍有「令牌名称」。
+func TestWriteBillSummarySheetsSelfLayoutDropsTheChannelColumn(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	agg := newBillSummaryAgg()
+	agg.mergeChannel = true
+	agg.addBatch([]*model.Log{
+		{Type: model.LogTypeConsume, CreatedAt: tsOn("2026-06-01", 10), Username: "alice", ChannelId: 9, TokenName: "tk", ModelName: "m", Quota: 100},
+	})
+	require.NoError(t, writeBillSummarySheets(f, agg, 7))
+	rows, err := f.GetRows(billDailySheetPrefix)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	assert.Equal(t, []string{"日期", "用户名", "令牌名称", "模型名称"}, rows[0][:4])
+	assert.NotContains(t, rows[0], "渠道ID")
+	assert.Equal(t, "tk", rows[1][2])
 }

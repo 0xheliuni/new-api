@@ -27,8 +27,10 @@ type billExportParams struct {
 	withDetail     bool
 	detailSplit    bool
 	external       bool
-	granularity    string
-	exchangeRate   float64
+	// mergeChannel 客户本人的导出合并渠道、不出「渠道ID」列。
+	mergeChannel bool
+	granularity  string
+	exchangeRate float64
 	// coverCustomer 封面「客户」：admin 导出 = username 筛选值（空则"全部用户"），
 	// self 导出 = 当前登录用户名（p.username 会被清空，故单独携带）。
 	coverCustomer string
@@ -70,6 +72,7 @@ func runBillExport(c *gin.Context, p billExportParams,
 	agg := newBillSummaryAgg()
 	agg.external = p.external
 	agg.granularity = p.granularity
+	agg.mergeChannel = p.mergeChannel
 	ref := newBillRefAgg()
 	var detail *billDetailWriter
 	if p.withDetail {
@@ -162,6 +165,7 @@ func ExportBillSummarySelf(c *gin.Context) {
 	p := parseBillExportParams(c)
 	p.username = ""
 	p.channel = 0
+	p.mergeChannel = true
 	p.coverCustomer = c.GetString("username")
 	runBillExport(c, p, func(maxRows int, consume func([]*model.Log) error) (bool, error) {
 		return model.GetUserLogsForExport(userId, model.LogTypeUnknown, p.startTimestamp, p.endTimestamp,

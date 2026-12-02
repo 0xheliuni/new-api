@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/model"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func timeParseLocal(day string, hour int) (int64, error) {
@@ -240,4 +242,45 @@ func TestLogListQuota_Fallbacks(t *testing.T) {
 	if got := logListQuota(&model.Log{Quota: 1000, PromptTokens: 1}, &logPricingInfo{GroupRatio: 1, UserGroupRatio: 0.5}); got != 2000 {
 		t.Fatalf("user_group_ratio wins → %v, want 2000", got)
 	}
+}
+
+// 折扣来源：全部同一倍率（6 位小数比较）时区分分组倍率与专属倍率，出现多个倍率为 mixed，没有倍率键时为空。
+func TestBillRatioTrackerReportsTheRatioSource(t *testing.T) {
+	cases := []struct {
+		name   string
+		others []string
+		want   string
+	}{
+		{"group ratio", []string{`{"group_ratio":0.8}`, `{"group_ratio":0.8000001}`}, billRatioSourceGroup},
+		{"dedicated ratio", []string{`{"group_ratio":1,"user_group_ratio":0.7}`}, billRatioSourceDedicated},
+		{"different ratios", []string{`{"group_ratio":0.8}`, `{"group_ratio":0.9}`}, billRatioSourceMixed},
+		{"invalid dedicated ratio", []string{`{"group_ratio":0.5,"user_group_ratio":-1}`}, billRatioSourceGroup},
+		{"no ratio keys", []string{``, `{"model_ratio":2}`}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var tracker billRatioTracker
+			for _, other := range tc.others {
+				tracker.observe(parseLogPricingInfo(&model.Log{Other: other}))
+			}
+			assert.Equal(t, tc.want, tracker.source())
+		})
+	}
+}
+
+// 客户本人的账单合并渠道、保留令牌。
+func TestBillSummaryAggMergeChannelKeepsTokens(t *testing.T) {
+	agg := newBillSummaryAgg()
+	agg.mergeChannel = true
+	agg.addBatch([]*model.Log{
+		{Type: model.LogTypeConsume, CreatedAt: tsOn("2026-06-01", 10), Username: "alice", ChannelId: 3, TokenName: "tk1", ModelName: "m", Quota: 100},
+		{Type: model.LogTypeConsume, CreatedAt: tsOn("2026-06-01", 11), Username: "alice", ChannelId: 7, TokenName: "tk1", ModelName: "m", Quota: 200},
+		{Type: model.LogTypeConsume, CreatedAt: tsOn("2026-06-01", 12), Username: "alice", ChannelId: 7, TokenName: "tk2", ModelName: "m", Quota: 400},
+	})
+	keys := agg.sortedKeys()
+	require.Len(t, keys, 2)
+	for _, k := range keys {
+		assert.Zero(t, k.ChannelId)
+	}
+	assert.Equal(t, 300, agg.rows[billSummaryKey{Day: "2026-06-01", Username: "alice", TokenName: "tk1", ModelName: "m"}].Quota)
 }

@@ -41,6 +41,8 @@ type billSummaryRow struct {
 	BillingRecords int
 	RequestCount   int
 	ListQuota      float64
+	// ratios 记录这一行日志用到的生效倍率，用于标注折扣来源。
+	ratios billRatioTracker
 }
 
 type billSummaryAgg struct {
@@ -48,6 +50,9 @@ type billSummaryAgg struct {
 	// external merges the channel/token dimensions away so a customer-facing
 	// bill shows one row per (day, user, model) — no per-channel duplicates.
 	external bool
+	// mergeChannel only merges the channel dimension while keeping the token:
+	// a customer's own bill does not expose channels.
+	mergeChannel bool
 	// granularity buckets the Day key: "day" (default), "week" (Monday-based
 	// natural week, key = Monday's date) or "month" (key = "2006-01").
 	granularity string
@@ -59,6 +64,96 @@ type billSummaryAgg struct {
 
 func newBillSummaryAgg() *billSummaryAgg {
 	return &billSummaryAgg{rows: make(map[billSummaryKey]*billSummaryRow)}
+}
+
+// 折扣来源：一组日志全部用同一倍率时区分分组倍率与专属倍率，出现多个倍率为 mixed。
+const (
+	billRatioSourceGroup     = "group"
+	billRatioSourceDedicated = "dedicated"
+	billRatioSourceMixed     = "mixed"
+)
+
+// billRatioTracker 记录一组日志的生效倍率（6 位小数比较），没有倍率信息时 source 为空。
+type billRatioTracker struct {
+	seen      bool
+	ratio     float64
+	dedicated bool
+	mixed     bool
+}
+
+func (r *billRatioTracker) observe(info *logPricingInfo) {
+	if info == nil {
+		return
+	}
+	ratio, dedicated := info.GroupRatio, false
+	if isValidGroupRatio(info.UserGroupRatio) && info.UserGroupRatio > 0 {
+		ratio, dedicated = info.UserGroupRatio, true
+	}
+	if ratio <= 0 {
+		return
+	}
+	r.merge(billRatioTracker{seen: true, ratio: ratio, dedicated: dedicated})
+}
+
+func (r *billRatioTracker) merge(o billRatioTracker) {
+	if !o.seen {
+		return
+	}
+	if !r.seen {
+		*r = o
+		return
+	}
+	r.dedicated = r.dedicated || o.dedicated
+	r.mixed = r.mixed || o.mixed || roundTo6(r.ratio) != roundTo6(o.ratio)
+}
+
+func (r billRatioTracker) source() string {
+	switch {
+	case !r.seen:
+		return ""
+	case r.mixed:
+		return billRatioSourceMixed
+	case r.dedicated:
+		return billRatioSourceDedicated
+	default:
+		return billRatioSourceGroup
+	}
+}
+
+// addLog 把一条消费或退款日志计入本行（调用方已过滤其它类型）：退款冲抵金额与刊例价金额、
+// 不动 token 列；任务结算补扣行不计请求数。
+func (r *billSummaryRow) addLog(log *model.Log, info *logPricingInfo) {
+	r.capturePricing(info)
+	r.ratios.observe(info)
+	r.BillingRecords++
+	listQ := logListQuota(log, info)
+	if log.Type == model.LogTypeRefund {
+		r.Quota -= log.Quota
+		r.ListQuota -= listQ
+		return
+	}
+	if !isSettleStageLog(info) {
+		r.RequestCount++
+	}
+	r.Quota += log.Quota
+	r.ListQuota += listQ
+	r.PromptTokens += log.PromptTokens
+	r.CompletionTokens += log.CompletionTokens
+	r.CacheReadTokens += getCacheTokensFromOther(log, "cache_tokens")
+	r.CacheCreationTokens += getCacheCreationTokensFromOther(log)
+}
+
+// merge 累加另一行的金额、用量与倍率（时段小计、客户合计）；刊例价与专属倍率列不合并。
+func (r *billSummaryRow) merge(o *billSummaryRow) {
+	r.Quota += o.Quota
+	r.PromptTokens += o.PromptTokens
+	r.CompletionTokens += o.CompletionTokens
+	r.CacheReadTokens += o.CacheReadTokens
+	r.CacheCreationTokens += o.CacheCreationTokens
+	r.BillingRecords += o.BillingRecords
+	r.RequestCount += o.RequestCount
+	r.ListQuota += o.ListQuota
+	r.ratios.merge(o.ratios)
 }
 
 // normalizeBillGranularity clamps the query param to a known bucket size.
@@ -116,8 +211,10 @@ func (a *billSummaryAgg) addBatch(logs []*model.Log) {
 			TokenName: log.TokenName,
 			ModelName: log.ModelName,
 		}
-		if a.external {
+		if a.external || a.mergeChannel {
 			key.ChannelId = 0
+		}
+		if a.external {
 			key.TokenName = ""
 		}
 		row := a.rows[key]
@@ -125,25 +222,7 @@ func (a *billSummaryAgg) addBatch(logs []*model.Log) {
 			row = &billSummaryRow{}
 			a.rows[key] = row
 		}
-		info := parseLogPricingInfo(log)
-		row.capturePricing(info)
-		row.BillingRecords++
-		listQ := logListQuota(log, info)
-		if log.Type == model.LogTypeRefund {
-			// 退款冲抵金额与刊例价金额；退款日志无 tokens，不动 token 列。
-			row.Quota -= log.Quota
-			row.ListQuota -= listQ
-			continue
-		}
-		if !isSettleStageLog(info) {
-			row.RequestCount++
-		}
-		row.Quota += log.Quota
-		row.ListQuota += listQ
-		row.PromptTokens += log.PromptTokens
-		row.CompletionTokens += log.CompletionTokens
-		row.CacheReadTokens += getCacheTokensFromOther(log, "cache_tokens")
-		row.CacheCreationTokens += getCacheCreationTokensFromOther(log)
+		row.addLog(log, parseLogPricingInfo(log))
 	}
 }
 
