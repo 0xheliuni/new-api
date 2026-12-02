@@ -11,7 +11,7 @@ import (
 // (expr.md principle 3) — callers must NOT apply the legacy ×2 convention.
 //
 // The parsing grammar mirrors parseTiersFromExpr in
-// web/default/src/features/pricing/lib/billing-expr.ts — keep both in sync.
+// web/classic/src/helpers/render.jsx — keep both in sync.
 type ParsedTier struct {
 	Label  string
 	Prices map[string]float64 // keys: p c cr cc cc1h img img_o ai ao
