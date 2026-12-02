@@ -132,13 +132,13 @@ export function SidebarModulesSection({
         title: t('Profile'),
         description: t('Personal settings and profile management.'),
       },
-      bill: {
-        title: t('Bill Management'),
-        description: t('Summary bill query and export.'),
-      },
       security: {
         title: t('Security & Access'),
         description: t('Manage your security settings and account access'),
+      },
+      bill: {
+        title: t('Bill Management'),
+        description: t('Summary bill query and export.'),
       },
     },
     admin: {

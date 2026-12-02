@@ -72,8 +72,8 @@ export const SIDEBAR_MODULES_DEFAULT: SidebarModulesAdminConfig = {
     enabled: true,
     topup: true,
     personal: true,
-    bill: true,
     security: true,
+    bill: true,
   },
   admin: {
     enabled: true,

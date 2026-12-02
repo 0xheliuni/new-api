@@ -42,10 +42,11 @@ import {
   Wallet,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { type SidebarData } from '@/components/layout/types'
-import { useAuthStore } from '@/stores/auth-store'
+
+import type { SidebarData } from '@/components/layout/types'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 /**
  * Root navigation groups for the application sidebar.
@@ -139,14 +140,14 @@ export function useSidebarData(): SidebarData {
             icon: User,
           },
           {
-            title: t('Bill Management'),
-            url: '/bill-management',
-            icon: ReceiptText,
-          },
-          {
             title: t('Security & Access'),
             url: '/security',
             icon: ShieldCheck,
+          },
+          {
+            title: t('Bill Management'),
+            url: '/bill-management',
+            icon: ReceiptText,
           },
         ],
       },
