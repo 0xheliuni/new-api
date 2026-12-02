@@ -49,13 +49,25 @@ type billSummaryBucketDTO struct {
 	DiscountRatio       *float64 `json:"discount_ratio"`
 }
 
-// billDiscountRatio 折扣 = 应付 ÷ 刊例；刊例为 0（免费或无定价）时返回 nil，界面不显示。
+// billDiscountRatio 折扣 = 应付 ÷ 刊例；刊例金额按显示精度为 0（免费、无定价，或退款抵消消费后
+// 只剩浮点残差）时返回 nil，界面不显示。
 func billDiscountRatio(quota int, listQuota float64) *float64 {
-	if listQuota == 0 {
+	if roundBillFigure(listQuota/common.QuotaPerUnit) == 0 {
 		return nil
 	}
-	ratio := roundTo6(float64(quota) / listQuota)
+	ratio := roundBillFigure(float64(quota) / listQuota)
 	return &ratio
+}
+
+// roundBillFigure rounds an amount or ratio to the six decimals the bill
+// shows. A value that rounds to zero comes back as 0, never -0, which JSON
+// would print as "-0".
+func roundBillFigure(v float64) float64 {
+	v = roundTo6(v)
+	if v == 0 {
+		return 0
+	}
+	return v
 }
 
 type billSummaryTotalsDTO struct {
@@ -84,29 +96,41 @@ type billSummaryPageDTO struct {
 func buildBillSummaryPage(agg *billSummaryAgg, exchangeRate float64, page, pageSize int) billSummaryPageDTO {
 	keys := agg.sortedKeys()
 	var totals billSummaryTotalsDTO
-	buckets := make(map[string]*billSummaryRow)
+	// A period's counts, tokens and discount come from its merged rows; its
+	// amounts add up the same rounded row amounts as the totals, so a subtotal
+	// always equals the sum of the rows shown above it.
+	type periodTotal struct {
+		row               billSummaryRow
+		usd, cny, listUSD float64
+	}
+	periods := make(map[string]*periodTotal)
 	for _, k := range keys {
 		r := agg.rows[k]
-		usd := roundTo6(float64(r.Quota) / common.QuotaPerUnit)
+		usd := roundBillFigure(float64(r.Quota) / common.QuotaPerUnit)
+		cny := roundBillFigure(usd * exchangeRate)
+		listUSD := roundBillFigure(r.ListQuota / common.QuotaPerUnit)
 		totals.TotalAmountUSD += usd
-		totals.TotalAmountCNY += roundTo6(usd * exchangeRate)
+		totals.TotalAmountCNY += cny
 		totals.TotalBillingRecords += r.BillingRecords
 		totals.TotalRequestCount += r.RequestCount
-		totals.TotalListAmountUSD += roundTo6(r.ListQuota / common.QuotaPerUnit)
+		totals.TotalListAmountUSD += listUSD
 		totals.TotalPromptTokens += r.PromptTokens
 		totals.TotalCompletionTokens += r.CompletionTokens
 		totals.TotalCacheReadTokens += r.CacheReadTokens
 		totals.TotalCacheCreationTokens += r.CacheCreationTokens
-		bucket := buckets[k.Day]
-		if bucket == nil {
-			bucket = &billSummaryRow{}
-			buckets[k.Day] = bucket
+		period := periods[k.Day]
+		if period == nil {
+			period = &periodTotal{}
+			periods[k.Day] = period
 		}
-		bucket.merge(r)
+		period.row.merge(r)
+		period.usd += usd
+		period.cny += cny
+		period.listUSD += listUSD
 	}
-	totals.TotalAmountUSD = roundTo6(totals.TotalAmountUSD)
-	totals.TotalAmountCNY = roundTo6(totals.TotalAmountCNY)
-	totals.TotalListAmountUSD = roundTo6(totals.TotalListAmountUSD)
+	totals.TotalAmountUSD = roundBillFigure(totals.TotalAmountUSD)
+	totals.TotalAmountCNY = roundBillFigure(totals.TotalAmountCNY)
+	totals.TotalListAmountUSD = roundBillFigure(totals.TotalListAmountUSD)
 
 	start := min(max((page-1)*pageSize, 0), len(keys))
 	end := min(start+pageSize, len(keys))
@@ -114,7 +138,7 @@ func buildBillSummaryPage(agg *billSummaryAgg, exchangeRate float64, page, pageS
 	for i := start; i < end; i++ {
 		k := keys[i]
 		r := agg.rows[k]
-		usd := roundTo6(float64(r.Quota) / common.QuotaPerUnit)
+		usd := roundBillFigure(float64(r.Quota) / common.QuotaPerUnit)
 		item := billSummaryItemDTO{
 			Date:                billPeriodLabel(k.Day, agg.granularity),
 			Username:            k.Username,
@@ -122,10 +146,10 @@ func buildBillSummaryPage(agg *billSummaryAgg, exchangeRate float64, page, pageS
 			ModelName:           k.ModelName,
 			BillingRecords:      r.BillingRecords,
 			RequestCount:        r.RequestCount,
-			ListAmountUSD:       roundTo6(r.ListQuota / common.QuotaPerUnit),
+			ListAmountUSD:       roundBillFigure(r.ListQuota / common.QuotaPerUnit),
 			AmountUSD:           usd,
 			ExchangeRate:        exchangeRate,
-			AmountCNY:           roundTo6(usd * exchangeRate),
+			AmountCNY:           roundBillFigure(usd * exchangeRate),
 			PromptTokens:        r.PromptTokens,
 			CompletionTokens:    r.CompletionTokens,
 			CacheReadTokens:     r.CacheReadTokens,
@@ -138,19 +162,18 @@ func buildBillSummaryPage(agg *billSummaryAgg, exchangeRate float64, page, pageS
 			item.ChannelId = &channelId
 		}
 		if i == len(keys)-1 || keys[i+1].Day != k.Day {
-			bucket := buckets[k.Day]
-			bucketUSD := roundTo6(float64(bucket.Quota) / common.QuotaPerUnit)
+			period := periods[k.Day]
 			item.BucketEnd = true
 			item.BucketTotal = &billSummaryBucketDTO{
-				RequestCount:        bucket.RequestCount,
-				PromptTokens:        bucket.PromptTokens,
-				CompletionTokens:    bucket.CompletionTokens,
-				CacheReadTokens:     bucket.CacheReadTokens,
-				CacheCreationTokens: bucket.CacheCreationTokens,
-				ListAmountUSD:       roundTo6(bucket.ListQuota / common.QuotaPerUnit),
-				AmountUSD:           bucketUSD,
-				AmountCNY:           roundTo6(bucketUSD * exchangeRate),
-				DiscountRatio:       billDiscountRatio(bucket.Quota, bucket.ListQuota),
+				RequestCount:        period.row.RequestCount,
+				PromptTokens:        period.row.PromptTokens,
+				CompletionTokens:    period.row.CompletionTokens,
+				CacheReadTokens:     period.row.CacheReadTokens,
+				CacheCreationTokens: period.row.CacheCreationTokens,
+				ListAmountUSD:       roundBillFigure(period.listUSD),
+				AmountUSD:           roundBillFigure(period.usd),
+				AmountCNY:           roundBillFigure(period.cny),
+				DiscountRatio:       billDiscountRatio(period.row.Quota, period.row.ListQuota),
 			}
 		}
 		items = append(items, item)
