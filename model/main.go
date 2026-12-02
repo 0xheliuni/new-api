@@ -387,6 +387,8 @@ func migrateDB() error {
 		&ImageDetectionRecord{},
 		&ChannelSSOCredential{},
 		&ChannelSSOUpstreamSession{},
+		&CustomerAccount{},
+		&CustomerPayment{},
 	)
 	if err != nil {
 		return err

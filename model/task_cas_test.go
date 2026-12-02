@@ -63,6 +63,8 @@ func TestMain(m *testing.M) {
 		&SystemTask{},
 		&SystemTaskLock{},
 		&UserAccessToken{},
+		&CustomerAccount{},
+		&CustomerPayment{},
 	); err != nil {
 		panic("failed to migrate: " + err.Error())
 	}
