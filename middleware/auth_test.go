@@ -321,6 +321,8 @@ func TestUserAuthAppliesAccessTokenRouteRules(t *testing.T) {
 	profile, _ := createMiddlewareScopedToken(t, admin.Id, 0, "profile:read")
 	channel, _ := createMiddlewareScopedToken(t, admin.Id, time.Now().Unix()+3600, "channel:read")
 	expired, _ := createMiddlewareScopedToken(t, admin.Id, time.Now().Unix()-1, "profile:read")
+	usage, _ := createMiddlewareScopedToken(t, admin.Id, 0, "usage:read")
+	logs, _ := createMiddlewareScopedToken(t, admin.Id, 0, "log:read")
 
 	ok := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"id": c.GetInt("id")}) }
 	router := gin.New()
@@ -329,6 +331,10 @@ func TestUserAuthAppliesAccessTokenRouteRules(t *testing.T) {
 	router.GET("/api/undeclared", UserAuth(), ok)
 	router.GET("/api/channel/", AdminAuth(), RequirePermission(authz.ChannelRead), ok)
 	router.GET("/api/pricing", TryUserAuth(), ok)
+	router.GET("/api/log/self/bill/summary", UserAuth(), ok)
+	router.GET("/api/log/self/bill/export", UserAuth(), ok)
+	router.GET("/api/log/bill/summary", AdminAuth(), ok)
+	router.GET("/api/log/bill/export", AdminAuth(), ok)
 
 	for _, test := range []struct {
 		name, path, token, code, reason string
@@ -343,6 +349,16 @@ func TestUserAuthAppliesAccessTokenRouteRules(t *testing.T) {
 		{name: "expired token", path: "/api/user/self", token: expired, status: http.StatusUnauthorized, code: "ACCESS_TOKEN_EXPIRED", reason: "expired"},
 		{name: "legacy token before the deadline", path: "/api/user/self", token: legacy, status: http.StatusOK},
 		{name: "legacy token on a session route", path: "/api/user/access_tokens", token: legacy, status: http.StatusForbidden, code: "AUTH_SESSION_REQUIRED", reason: "session_required"},
+		// Bills aggregate the same logs as /api/log/self and /api/log/, so they
+		// take the same scopes: usage:read for your own, log:read for everyone's.
+		{name: "own bill summary with the usage scope", path: "/api/log/self/bill/summary", token: usage, status: http.StatusOK},
+		{name: "own bill export with the usage scope", path: "/api/log/self/bill/export", token: usage, status: http.StatusOK},
+		{name: "own bill summary without the usage scope", path: "/api/log/self/bill/summary", token: profile, status: http.StatusForbidden, code: "ACCESS_TOKEN_SCOPE_DENIED", reason: "scope_denied"},
+		{name: "own bill export without the usage scope", path: "/api/log/self/bill/export", token: profile, status: http.StatusForbidden, code: "ACCESS_TOKEN_SCOPE_DENIED", reason: "scope_denied"},
+		{name: "all users' bill summary with the log scope", path: "/api/log/bill/summary", token: logs, status: http.StatusOK},
+		{name: "all users' bill export with the log scope", path: "/api/log/bill/export", token: logs, status: http.StatusOK},
+		{name: "all users' bill summary with only the usage scope", path: "/api/log/bill/summary", token: usage, status: http.StatusForbidden, code: "ACCESS_TOKEN_SCOPE_DENIED", reason: "scope_denied"},
+		{name: "all users' bill export with only the usage scope", path: "/api/log/bill/export", token: usage, status: http.StatusForbidden, code: "ACCESS_TOKEN_SCOPE_DENIED", reason: "scope_denied"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			response := middlewareBearerRequest(router, test.path, test.token)
