@@ -290,6 +290,32 @@ func TestTaskBillingOtherOmitsEmptyUsageFacts(t *testing.T) {
 	assert.NotContains(t, other, "usage_facts")
 }
 
+func discountedVideoBilling() *types.VideoBillingDisplay {
+	return &types.VideoBillingDisplay{
+		ResolutionTier:  "1080p",
+		BaseUnitUSDPerM: 7.0,
+		PricingRatio:    1.1,
+		PromoFactor:     0.72,
+		PromoStartAt:    1764518400,
+		PromoEndAt:      1767196799,
+	}
+}
+
+// Video task logs keep the limited-time discount next to the list unit price,
+// so log details can show the list price, the discount and the net price.
+func TestTaskBillingOtherRecordsVideoPromoFields(t *testing.T) {
+	task := makeTask(1, 1, 100, 0, BillingSourceWallet, 0)
+	task.PrivateData.BillingContext.VideoBilling = discountedVideoBilling()
+
+	other := taskBillingOther(task).Snapshot()
+
+	assert.InDelta(t, 7.7, other["video_unit_price"], 1e-9)
+	assert.Equal(t, 0.72, other["video_promo_factor"])
+	assert.InDelta(t, 5.544, other["video_net_unit_price"], 1e-9)
+	assert.Equal(t, int64(1764518400), other["video_promo_start_at"])
+	assert.Equal(t, int64(1767196799), other["video_promo_end_at"])
+}
+
 func callLogTaskConsumption(t *testing.T, info *relaycommon.RelayInfo, task *model.Task) *model.Log {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -390,6 +416,36 @@ func TestLogTaskConsumptionWithoutSnapshotKeepsRatioMode(t *testing.T) {
 		map[string]any{"key": "Action {{action}}", "params": map[string]any{"action": "GENERATE"}},
 		map[string]any{"key": "Billing parameters: {{params}}", "params": map[string]any{"params": "size: 2.00"}},
 	}, other["content_parts"])
+}
+
+func TestLogTaskConsumptionRecordsVideoPromoFields(t *testing.T) {
+	truncate(t)
+	const userID, channelID = 43, 43
+	seedUser(t, userID, 10_000)
+	seedChannel(t, channelID)
+	task := makeTask(userID, channelID, 100, 0, BillingSourceWallet, 0)
+	info := &relaycommon.RelayInfo{
+		UserId:          userID,
+		OriginModelName: "dreamina-seedance-2-5-260628",
+		UsingGroup:      "default",
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelId: channelID},
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{Action: "GENERATE"},
+		PriceData: types.PriceData{
+			Quota:          100,
+			GroupRatioInfo: types.GroupRatioInfo{GroupRatio: 1},
+			VideoBilling:   discountedVideoBilling(),
+		},
+	}
+
+	log := callLogTaskConsumption(t, info, task)
+
+	var other map[string]any
+	require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+	assert.InDelta(t, 7.7, other["video_unit_price"], 1e-9)
+	assert.Equal(t, 0.72, other["video_promo_factor"])
+	assert.InDelta(t, 5.544, other["video_net_unit_price"], 1e-9)
+	assert.Equal(t, float64(1764518400), other["video_promo_start_at"])
+	assert.Equal(t, float64(1767196799), other["video_promo_end_at"])
 }
 
 // Task logs distinguish jobs the client polls from requests whose HTTP call
@@ -1629,8 +1685,9 @@ func TestPutVideoPromoFields(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			other := map[string]interface{}{}
-			putVideoPromoFields(other, tc.vb, listUnitPrice)
+			logOther := model.NewLogOther()
+			putVideoPromoFields(logOther, tc.vb, listUnitPrice)
+			other := logOther.Snapshot()
 
 			if !tc.wantWrite {
 				assert.Empty(t, other, "全价请求不应写入折扣字段")
