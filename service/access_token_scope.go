@@ -78,8 +78,8 @@ var accessTokenStaticResources = []AccessTokenResource{
 		accessTokenEdit("Create, edit, disable, and delete users, and reset their security settings."),
 	}},
 	{Resource: "billing", LabelKey: "Billing management", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View all top-up records, subscription plans, and user subscriptions."),
-		accessTokenEdit("Complete top-up orders and manage subscription plans and user subscriptions."),
+		accessTokenView("View all top-up records, subscription plans, user subscriptions, and customer accounts and payments."),
+		accessTokenEdit("Complete top-up orders, manage subscription plans and user subscriptions, and manage customer accounts and payments."),
 	}},
 	{Resource: "model", LabelKey: "Models", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View models and vendors, and preview upstream sync."),

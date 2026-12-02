@@ -72,6 +72,11 @@ var auditContentTemplates = map[string]string{
 	"cost.version_delete": "Deleted a price record for channel #${channel_id}",
 	"cost.price_set":      "Set the current price for channel #${channel_id}",
 
+	"customer_account.update": "Updated the customer account of ${username}",
+	"customer_payment.create": "Added a payment of ${amount} USD for ${username}",
+	"customer_payment.update": "Edited payment #${payment_id} of ${username}",
+	"customer_payment.delete": "Deleted payment #${payment_id} (${amount} USD) of ${username}",
+
 	"redemption.create":       "Created ${count} redemption codes named ${name} (${quota} each)",
 	"redemption.delete_batch": "Batch deleted ${count} redemption codes",
 
