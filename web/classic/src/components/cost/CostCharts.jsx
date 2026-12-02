@@ -61,7 +61,7 @@ function sampleBucketTicks(buckets, maxTicks = MAX_AXIS_TICKS) {
   return kept;
 }
 
-// 固定配色，与 web/default 端保持一致的语义：收入蓝、成本橙、利润绿
+// 固定配色，与 web/src 端保持一致的语义：收入蓝、成本橙、利润绿
 const TREND_COLORS = {
   revenue: '#3b82f6',
   cost: '#f59e0b',

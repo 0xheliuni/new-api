@@ -59,7 +59,7 @@ const profitStyle = (v) => ({
 const percent = (v, digits = 2) => `${(Number(v || 0) * 100).toFixed(digits)}%`;
 
 // 双币种金额单元格：主行随管理员配置的 quota_display_type，副行为次要货币，
-// 字号更小、灰色（与 web/default 端 MoneyDualCell 的展示口径一致）。
+// 字号更小、灰色（与 web/src 端 MoneyDualCell 的展示口径一致）。
 const DualMoneyCell = ({ primary, secondary }) => (
   <div className='flex flex-col items-end leading-tight'>
     <span>{primary}</span>
@@ -706,7 +706,7 @@ const CostTables = ({
    *  - 子行首列一条 2px 左导轨 —— 表明"这些行属于上面那个父行"；
    *  - 展开中的父行加底色 —— 长列表里一眼找到组头。
    *
-   * 这里不用 web/default 端的 border-separate 卡片式留白：Semi 的 Table 自带
+   * 这里不用 web/src 端的 border-separate 卡片式留白：Semi 的 Table 自带
    * colgroup 与 sticky 滚动容器，改表格的 border-collapse 会连带影响列宽计算与
    * 表头吸顶，收益不值这个风险。
    */

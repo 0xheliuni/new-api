@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 /*
- * 阈值、配色与格式化与 web/default 端的 features/availability/lib.ts 保持逐项一致，
+ * 阈值、配色与格式化与 web/src 端的 features/availability/lib.ts 保持逐项一致，
  * 两套主题读同一个接口，展示口径不允许出现分歧。
  */
 
