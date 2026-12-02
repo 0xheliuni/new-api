@@ -26,7 +26,10 @@ import {
   parseSidebarModulesAdmin,
   serializeSidebarModulesAdmin,
 } from '@/features/system-settings/maintenance/config'
+import { ROLE } from '@/lib/roles'
+import { mapStatusDataToConfig } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { useSidebarConfig } from '../use-sidebar-config'
 import { useSidebarData } from '../use-sidebar-data'
@@ -179,4 +182,54 @@ describe('audit log sidebar entry', () => {
     expect(titles).not.toContain('Usage Logs')
     expect(titles).toContain('Audit Logs')
   })
+})
+
+describe('cost accounting and availability monitor switches', () => {
+  afterEach(() => {
+    useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
+  })
+
+  it.each([
+    [
+      { cost_accounting_enabled: false, availability_monitor_enabled: false },
+      [],
+    ],
+    [
+      { cost_accounting_enabled: true, availability_monitor_enabled: true },
+      ['Cost Accounting', 'Availability Monitor'],
+    ],
+    [{}, ['Cost Accounting', 'Availability Monitor']],
+  ])(
+    'status %j gives a super admin the switchable sidebar entries %j',
+    (status, expected) => {
+      useSystemConfigStore.getState().setConfig(mapStatusDataToConfig(status))
+      useAuthStore.getState().auth.setUser({
+        id: 1,
+        username: 'root',
+        role: ROLE.SUPER_ADMIN,
+      })
+      const client = new QueryClient()
+      function Wrapper(props: { children: ReactNode }) {
+        return (
+          <QueryClientProvider client={client}>
+            {props.children}
+          </QueryClientProvider>
+        )
+      }
+
+      const { result } = renderHook(() => useSidebarData(), {
+        wrapper: Wrapper,
+      })
+
+      const titles = result.current.navGroups
+        .flatMap((group) => group.items)
+        .map((item) => item.title)
+      expect(
+        titles.filter(
+          (title) =>
+            title === 'Cost Accounting' || title === 'Availability Monitor'
+        )
+      ).toEqual(expected)
+    }
+  )
 })

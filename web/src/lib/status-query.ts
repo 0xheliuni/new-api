@@ -99,6 +99,11 @@ export function mapStatusDataToConfig(
     displayTokenStatEnabled: data.display_token_stat_enabled as
       | boolean
       | undefined,
+    // ?? true: backends that predate these switches leave the menus visible.
+    costAccountingEnabled:
+      (data.cost_accounting_enabled as boolean | undefined) ?? true,
+    availabilityMonitorEnabled:
+      (data.availability_monitor_enabled as boolean | undefined) ?? true,
     currency,
   }
 }
