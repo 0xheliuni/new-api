@@ -18,7 +18,13 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
+import { createInstance, type i18n as I18n } from 'i18next'
+import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { afterEach, expect, test } from 'vitest'
+
+import frLocale from '@/i18n/locales/fr.json'
+import ruLocale from '@/i18n/locales/ru.json'
+import viLocale from '@/i18n/locales/vi.json'
 
 import type { UsageLog } from '../../data/schema'
 import type { LogOtherData } from '../../types'
@@ -30,7 +36,7 @@ afterEach(() => {
   queryClients.splice(0).forEach((client) => client.clear())
 })
 
-function renderDetails(other: LogOtherData) {
+function renderDetails(other: LogOtherData, i18n?: I18n) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -65,7 +71,7 @@ function renderDetails(other: LogOtherData) {
     request_id: 'req-1',
     upstream_request_id: '',
   }
-  render(
+  const dialog = (
     <QueryClientProvider client={queryClient}>
       <DetailsDialog
         log={log}
@@ -75,6 +81,9 @@ function renderDetails(other: LogOtherData) {
         onOpenChange={() => undefined}
       />
     </QueryClientProvider>
+  )
+  render(
+    i18n ? <I18nextProvider i18n={i18n}>{dialog}</I18nextProvider> : dialog
   )
 }
 
@@ -127,3 +136,26 @@ test('a log without a video unit price has no video pricing section', () => {
 
   expect(screen.queryByText('Video Pricing')).not.toBeInTheDocument()
 })
+
+test.each([
+  ['fr', frLocale],
+  ['ru', ruLocale],
+  ['vi', viLocale],
+])(
+  'with the %s interface language the video pricing section shows no Chinese text',
+  async (lng, resource) => {
+    const i18n = createInstance()
+    await i18n.use(initReactI18next).init({
+      lng,
+      fallbackLng: false,
+      nsSeparator: false,
+      resources: { [lng]: resource },
+      interpolation: { escapeValue: false },
+    })
+    renderDetails(discountedVideo, i18n)
+
+    const section = screen.getByText(i18n.t('Video Pricing')).parentElement
+    expect(section?.textContent).toMatch(/7\.7/)
+    expect(section?.textContent).not.toMatch(/\p{Script=Han}/u)
+  }
+)

@@ -26,15 +26,21 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createInstance } from 'i18next'
 import { createRef } from 'react'
+import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { afterEach, expect, it, vi } from 'vitest'
 
+import frLocale from '@/i18n/locales/fr.json'
+import ruLocale from '@/i18n/locales/ru.json'
+import viLocale from '@/i18n/locales/vi.json'
 import { api } from '@/lib/api'
 
 import {
   ModelRatioVisualEditor,
   type ModelRatioVisualEditorHandle,
 } from '../model-ratio-visual-editor'
+import { VideoPromoEditor } from '../video-promo-editor'
 
 const SEEDANCE = 'dreamina-seedance-2-5-260628'
 const DOUBAO = 'doubao-seedance-2-5-260628'
@@ -217,3 +223,38 @@ it('deleting a model row also removes its discount', async () => {
 
   expect(stagedPromos(onChange)).toEqual({ [DOUBAO]: storedPromos[DOUBAO] })
 })
+
+it.each([
+  ['fr', frLocale],
+  ['ru', ruLocale],
+  ['vi', viLocale],
+])(
+  'with the %s interface language the discount editor and its problems show no Chinese text',
+  async (lng, resource) => {
+    const i18n = createInstance()
+    await i18n.use(initReactI18next).init({
+      lng,
+      fallbackLng: false,
+      nsSeparator: false,
+      resources: { [lng]: resource },
+      interpolation: { escapeValue: false },
+    })
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <VideoPromoEditor
+          modelName={SEEDANCE}
+          tiers={['base', '1080p']}
+          value={{ factors: { '1080p': 0.72 }, start_at: 0, end_at: 0 }}
+          onChange={vi.fn()}
+        />
+      </I18nextProvider>
+    )
+
+    expect(
+      screen.getByText(
+        i18n.t('Set both the start and end time of the discount')
+      )
+    ).toBeVisible()
+    expect(container.textContent).not.toMatch(/\p{Script=Han}/u)
+  }
+)
