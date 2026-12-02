@@ -15,6 +15,7 @@ func usdQuota(usd float64) int64 {
 }
 
 // 待付 = max(0, 累计应付 − 已付)；剩余 = 授信额度 + 已付 − 累计应付，可为负；预付的授信额度为 0。
+// 金额都不以 -0 进入 JSON（前端会显示成 "-$0.00"）。
 func TestNewBillAccountTotalsAppliesTheFormulas(t *testing.T) {
 	cases := []struct {
 		name                                         string
@@ -25,6 +26,8 @@ func TestNewBillAccountTotalsAppliesTheFormulas(t *testing.T) {
 		{"prepaid with balance left", 0, 300, 500, 300, 500, 0, 200},
 		{"prepaid overdrawn", 0, 600, 500, 600, 500, 100, -100},
 		{"settled exactly", 0, 250, 250, 250, 250, 0, 0},
+		// 浮点运算 0.7 + 0.1 − 0.8 = -1.1e-16，按 6 位小数舍入后是 -0。
+		{"credit and payments cancel the payable", 0.7, 0.8, 0.1, 0.8, 0.1, 0.7, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -34,11 +37,31 @@ func TestNewBillAccountTotalsAppliesTheFormulas(t *testing.T) {
 			assert.Equal(t, tc.wantPaid, totals.PaidUSD)
 			assert.Equal(t, tc.wantPending, totals.PendingUSD)
 			assert.Equal(t, tc.wantLeft, totals.RemainingUSD)
-			assert.False(t, math.Signbit(totals.RemainingUSD) && totals.RemainingUSD == 0, "remaining must not be negative zero")
 			assert.Equal(t, roundTo6(tc.wantLeft*7), totals.RemainingCNY)
 			assert.EqualValues(t, 99, totals.AsOf)
+			body, err := common.Marshal(totals)
+			require.NoError(t, err)
+			assert.NotRegexp(t, `:-0[,}]`, string(body))
 		})
 	}
+}
+
+// 一个模型的消费全部退款后，刊例只剩浮点残差：本期金额按显示精度为 0，不给折扣，也不以 -0 进入 JSON。
+func TestNewBillStatementLineNeverEmitsNegativeZero(t *testing.T) {
+	agg := newBillStatementAgg()
+	// 流式顺序（created_at DESC）：刊例 -5997/0.7 -1000/0.7 +5997/0.7 +1000/0.7 剩 -6.8e-13。
+	agg.addBatch([]*model.Log{
+		{UserId: 2, Type: model.LogTypeRefund, CreatedAt: 40, ModelName: "m", Quota: 5997, Other: `{"group_ratio":0.7}`},
+		{UserId: 2, Type: model.LogTypeRefund, CreatedAt: 30, ModelName: "m", Quota: 1000, Other: `{"group_ratio":0.7}`},
+		{UserId: 2, Type: model.LogTypeConsume, CreatedAt: 20, ModelName: "m", Quota: 5997, Other: `{"group_ratio":0.7}`},
+		{UserId: 2, Type: model.LogTypeConsume, CreatedAt: 10, ModelName: "m", Quota: 1000, Other: `{"group_ratio":0.7}`},
+	})
+	line := newBillStatementLine("m", agg.rows[billStatementKey{UserId: 2, ModelName: "m"}], 7)
+	assert.Zero(t, line.ListAmountUSD)
+	assert.Nil(t, line.DiscountRatio)
+	body, err := common.Marshal(line)
+	require.NoError(t, err)
+	assert.NotRegexp(t, `:-0[,}]`, string(body))
 }
 
 // 账户金额截至结束时间：起算时间之前的消费不计；结束时间之后的消费和收款不计；

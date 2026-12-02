@@ -75,24 +75,21 @@ type billAccountTotalsDTO struct {
 
 // newBillAccountTotals 待付 = max(0, 累计应付 − 已付)；剩余 = 授信额度 + 已付 − 累计应付，可为负。
 func newBillAccountTotals(account *model.CustomerAccount, payableQuota int64, paidMicroUSD int64, asOf int64, rate float64) *billAccountTotalsDTO {
-	payable := roundTo6(float64(payableQuota) / common.QuotaPerUnit)
+	payable := roundBillFigure(float64(payableQuota) / common.QuotaPerUnit)
 	paid := model.MicroUSDToUSD(paidMicroUSD)
 	credit := model.MicroUSDToUSD(account.CreditLimitMicroUSD)
-	pending := roundTo6(max(0, payable-paid))
-	remaining := roundTo6(credit + paid - payable)
-	if remaining == 0 {
-		remaining = 0 // 负零在前端会显示成 "-$0.00"
-	}
+	pending := roundBillFigure(max(0, payable-paid))
+	remaining := roundBillFigure(credit + paid - payable)
 	return &billAccountTotalsDTO{
 		AsOf:         asOf,
 		PayableUSD:   payable,
 		PaidUSD:      paid,
 		PendingUSD:   pending,
 		RemainingUSD: remaining,
-		PayableCNY:   roundTo6(payable * rate),
-		PaidCNY:      roundTo6(paid * rate),
-		PendingCNY:   roundTo6(pending * rate),
-		RemainingCNY: roundTo6(remaining * rate),
+		PayableCNY:   roundBillFigure(payable * rate),
+		PaidCNY:      roundBillFigure(paid * rate),
+		PendingCNY:   roundBillFigure(pending * rate),
+		RemainingCNY: roundBillFigure(remaining * rate),
 	}
 }
 
@@ -123,15 +120,15 @@ type billStatementLineDTO struct {
 }
 
 func newBillStatementLine(modelName string, row *billSummaryRow, rate float64) billStatementLineDTO {
-	usd := roundTo6(float64(row.Quota) / common.QuotaPerUnit)
+	usd := roundBillFigure(float64(row.Quota) / common.QuotaPerUnit)
 	return billStatementLineDTO{
 		ModelName:        modelName,
 		RequestCount:     row.RequestCount,
 		PromptTokens:     row.PromptTokens,
 		CompletionTokens: row.CompletionTokens,
-		ListAmountUSD:    roundTo6(row.ListQuota / common.QuotaPerUnit),
+		ListAmountUSD:    roundBillFigure(row.ListQuota / common.QuotaPerUnit),
 		AmountUSD:        usd,
-		AmountCNY:        roundTo6(usd * rate),
+		AmountCNY:        roundBillFigure(usd * rate),
 		DiscountRatio:    billDiscountRatio(row.Quota, row.ListQuota),
 		RatioSource:      row.ratios.source(),
 	}
