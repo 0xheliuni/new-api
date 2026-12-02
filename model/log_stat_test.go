@@ -38,3 +38,28 @@ func TestSumUsedQuota_NoRefundUnchanged(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1000, stat.Quota)
 }
+
+// 客户账户的累计应付：只算该用户在起止时间内（两端包含）的消费减退款。
+func TestSumUserNetQuotaNetsRefundsWithinTheWindow(t *testing.T) {
+	require.NoError(t, LOG_DB.Exec("DELETE FROM logs").Error)
+	t.Cleanup(func() { LOG_DB.Exec("DELETE FROM logs") })
+	for _, log := range []*Log{
+		{UserId: 1, Type: LogTypeConsume, Quota: 1000, CreatedAt: 100},
+		{UserId: 1, Type: LogTypeConsume, Quota: 500, CreatedAt: 200},
+		{UserId: 1, Type: LogTypeRefund, Quota: 300, CreatedAt: 200},
+		{UserId: 1, Type: LogTypeConsume, Quota: 9000, CreatedAt: 99},
+		{UserId: 1, Type: LogTypeConsume, Quota: 9000, CreatedAt: 201},
+		{UserId: 1, Type: LogTypeTopup, Quota: 9000, CreatedAt: 150},
+		{UserId: 2, Type: LogTypeConsume, Quota: 9000, CreatedAt: 150},
+	} {
+		require.NoError(t, LOG_DB.Create(log).Error)
+	}
+
+	total, err := SumUserNetQuota(1, 100, 200)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1000+500-300, total)
+
+	none, err := SumUserNetQuota(3, 100, 200)
+	require.NoError(t, err)
+	assert.Zero(t, none)
+}

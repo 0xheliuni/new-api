@@ -148,7 +148,7 @@ func ExportBillSummaryAll(c *gin.Context) {
 	p.coverCustomer = p.username
 	runBillExport(c, p, func(maxRows int, consume func([]*model.Log) error) (bool, error) {
 		return model.GetAllLogsForExport(model.LogTypeUnknown, p.startTimestamp, p.endTimestamp,
-			p.modelName, p.username, p.tokenName, p.channel, p.group, "", maxRows, consume)
+			p.modelName, p.username, 0, p.tokenName, p.channel, p.group, "", maxRows, consume)
 	})
 }
 

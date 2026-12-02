@@ -144,7 +144,7 @@ func QueryBillSummaryAll(c *gin.Context) {
 	agg.granularity = normalizeBillGranularity(c.Query("granularity"))
 	maxRows := model.LogExportMaxRows("xlsx")
 	_, err := model.GetAllLogsForExport(model.LogTypeUnknown, start, end,
-		c.Query("model_name"), c.Query("username"), c.Query("token_name"),
+		c.Query("model_name"), c.Query("username"), 0, c.Query("token_name"),
 		channel, c.Query("group"), "", maxRows, func(batch []*model.Log) error {
 			agg.addBatch(batch)
 			return nil

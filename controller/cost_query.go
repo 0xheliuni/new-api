@@ -192,7 +192,7 @@ func buildCostCube(c *gin.Context) (*costCubeData, error) {
 	cube := newCostCubeWithGranularity(granularity)
 	maxRows := model.LogExportMaxRows("xlsx")
 	_, err = model.GetAllLogsForExport(model.LogTypeUnknown, start, end,
-		modelName, username, "", channel, "", "", maxRows,
+		modelName, username, 0, "", channel, "", "", maxRows,
 		func(batch []*model.Log) error {
 			cube.addBatch(batch, versions)
 			return nil

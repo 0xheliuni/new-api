@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -241,4 +242,30 @@ func TestLogFormattingPreservesLargeIntegerLexemes(t *testing.T) {
 		FormatAdminLogs(adminLogs)
 		assert.Equal(t, unprivileged, adminLogs[0].Other)
 	})
+}
+
+// 自助导出每批都把 Id 改写成展示序号，分页游标必须用数据库里的真实 id；
+// 同一秒内超过一批（logExportBatchSize 行）的日志曾被重复导出。
+func TestGetUserLogsForExportPagesPastOneBatchWithoutRepeats(t *testing.T) {
+	require.NoError(t, LOG_DB.Exec("DELETE FROM logs").Error)
+	t.Cleanup(func() { LOG_DB.Exec("DELETE FROM logs") })
+	total := logExportBatchSize + 3
+	logs := make([]*Log, 0, total)
+	for i := range total {
+		logs = append(logs, &Log{UserId: 7, Type: LogTypeConsume, Quota: 1, CreatedAt: 1_700_000_000, RequestId: fmt.Sprintf("req-%05d", i)})
+	}
+	require.NoError(t, LOG_DB.CreateInBatches(logs, 500).Error)
+
+	seen := make(map[string]int, total)
+	_, err := GetUserLogsForExport(7, LogTypeUnknown, 0, 0, "", "", "", "", total*2, func(batch []*Log) error {
+		for _, log := range batch {
+			seen[log.RequestId]++
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Len(t, seen, total)
+	for requestId, count := range seen {
+		require.Equalf(t, 1, count, "%s exported %d times", requestId, count)
+	}
 }

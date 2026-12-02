@@ -926,7 +926,7 @@ func ExportAllLogs(c *gin.Context) {
 	columns := resolveExportColumns(c.Query("columns"))
 
 	dispatchExport(c, columns, format, func(maxRows int, consume func([]*model.Log) error) (bool, error) {
-		return model.GetAllLogsForExport(logType, startTimestamp, endTimestamp, modelName, username, tokenName, channel, group, requestId, maxRows, func(batch []*model.Log) error {
+		return model.GetAllLogsForExport(logType, startTimestamp, endTimestamp, modelName, username, 0, tokenName, channel, group, requestId, maxRows, func(batch []*model.Log) error {
 			// seedance 单行化：结算/退款行剔除、预扣行净额化（与使用日志页一致）。
 			model.EnrichSeedanceTaskLogs(batch, true)
 			return consume(applySeedanceExportMerge(batch))

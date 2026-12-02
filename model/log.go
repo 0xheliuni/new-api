@@ -720,6 +720,18 @@ func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelNa
 	return stat, nil
 }
 
+// SumUserNetQuota 统计用户在 [startTimestamp, endTimestamp] 内的净消费额度（消费 − 退款），
+// 客户账户据此计算累计应付。按 user_id 过滤，用户改名不影响。
+func SumUserNetQuota(userId int, startTimestamp int64, endTimestamp int64) (int64, error) {
+	var total int64
+	err := LOG_DB.Table("logs").
+		Select("COALESCE(SUM(CASE WHEN type = ? THEN -quota ELSE quota END), 0)", LogTypeRefund).
+		Where("user_id = ? AND type IN ?", userId, []int{LogTypeConsume, LogTypeRefund}).
+		Where("created_at >= ? AND created_at <= ?", startTimestamp, endTimestamp).
+		Scan(&total).Error
+	return total, err
+}
+
 func SumUsedToken(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string) (token int) {
 	tx := LOG_DB.Table("logs").Select("COALESCE(sum(prompt_tokens), 0) + COALESCE(sum(completion_tokens), 0)")
 	if username != "" {
@@ -811,13 +823,14 @@ func streamLogsForExport(buildBase func() *gorm.DB, maxRows int, consume func([]
 		if len(rows) == 0 {
 			return false, nil
 		}
+		// 先记下游标再交给 consume：自助导出的 formatUserLogs 会把 Id 改写成展示序号。
+		last := rows[len(rows)-1]
+		curCreated = last.CreatedAt
+		curId = int64(last.Id)
 		if err = consume(rows); err != nil {
 			return false, err
 		}
 		emitted += len(rows)
-		last := rows[len(rows)-1]
-		curCreated = last.CreatedAt
-		curId = int64(last.Id)
 		if len(rows) < take {
 			// short read = result set exhausted before hitting maxRows
 			return false, nil
@@ -842,7 +855,7 @@ func streamLogsForExport(buildBase func() *gorm.DB, maxRows int, consume func([]
 // matching rows through consume() in batches via keyset pagination. Channel
 // names are populated per batch so writer callbacks see fully-shaped rows.
 // truncated == true means there were more matching rows than maxRows allowed.
-func GetAllLogsForExport(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, requestId string, maxRows int, consume func([]*Log) error) (truncated bool, err error) {
+func GetAllLogsForExport(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, userId int, tokenName string, channel int, group string, requestId string, maxRows int, consume func([]*Log) error) (truncated bool, err error) {
 	buildBase := func() *gorm.DB {
 		var tx *gorm.DB
 		if logType == LogTypeUnknown {
@@ -855,6 +868,9 @@ func GetAllLogsForExport(logType int, startTimestamp int64, endTimestamp int64, 
 		}
 		if username != "" {
 			tx = tx.Where("logs.username = ?", username)
+		}
+		if userId != 0 {
+			tx = tx.Where("logs.user_id = ?", userId)
 		}
 		if tokenName != "" {
 			tx = tx.Where("logs.token_name = ?", tokenName)
