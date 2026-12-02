@@ -22,6 +22,7 @@ import { splitPluginBillingExprKey } from '@/features/pricing/lib/plugin-pricing
 import type { VideoPromoConfig } from '../types'
 import { safeJsonParse } from '../utils/json-parser'
 import { formatPricingNumber } from './pricing-format'
+import { videoPromoSignature } from './video-promo'
 
 export type ModelPricingSnapshotInput = {
   modelPrice: string
@@ -307,23 +308,6 @@ export const buildModelSnapshots = ({
   })
 }
 
-/**
- * 折扣配置签名:档位键排序后再序列化。
- * 否则「解析自后端的对象」与「编辑器新建的对象」键序不同,会被误判为脏数据。
- */
-const getVideoPromoSignature = (promo?: VideoPromoConfig) => {
-  if (!promo) return ''
-  const factors = Object.keys(promo.factors || {})
-    .sort()
-    .map((tier) => [tier, promo.factors[tier]] as const)
-  if (factors.length === 0 && !promo.start_at && !promo.end_at) return ''
-  return JSON.stringify({
-    factors,
-    start_at: promo.start_at || 0,
-    end_at: promo.end_at || 0,
-  })
-}
-
 export const getSnapshotSignature = (snapshot?: ModelPricingSnapshot) => {
   if (!snapshot) return ''
   return JSON.stringify({
@@ -338,7 +322,7 @@ export const getSnapshotSignature = (snapshot?: ModelPricingSnapshot) => {
     billingMode: snapshot.billingMode || 'per-token',
     billingExpr: snapshot.billingExpr || '',
     requestRuleExpr: snapshot.requestRuleExpr || '',
-    videoPromo: getVideoPromoSignature(snapshot.videoPromo),
+    videoPromo: videoPromoSignature(snapshot.videoPromo),
     pluginBillingExpr: Object.entries(snapshot.pluginBillingExpr ?? {}).sort(
       ([a], [b]) => a.localeCompare(b)
     ),

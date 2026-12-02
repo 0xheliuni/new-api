@@ -898,4 +898,9 @@ export const STATIC_I18N_KEYS = [
   'Admin permissions updated',
   'Provider ID',
   'Settlement exchange rate is required for discount pricing',
+  // Video limited-time discount problems returned by videoPromoError.
+  'Set both the start and end time of the discount',
+  'The discount must start before it ends',
+  'Discount factors must be greater than 0 and at most 1',
+  'Discounts can only use the pricing tiers of this model',
 ] as const

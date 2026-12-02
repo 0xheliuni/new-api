@@ -92,6 +92,8 @@ import { cn } from '@/lib/utils'
 import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
+import { getVideoPromoTiers } from '../api'
+import type { VideoPromoConfig } from '../types'
 import {
   EMPTY_LANE_ENABLED,
   EMPTY_LANE_PRICES,
@@ -112,6 +114,8 @@ import { formatPricingNumber } from './pricing-format'
 import { TaskPluginPricingEditor } from './task-plugin-pricing-editor'
 import { TaskUsagePricingEditor } from './task-usage-pricing-editor'
 import { TieredPricingEditor } from './tiered-pricing-editor'
+import { videoPromoSignature } from './video-promo'
+import { VideoPromoEditor } from './video-promo-editor'
 
 export type { ModelRatioData } from './model-pricing-core'
 
@@ -238,6 +242,7 @@ export const ModelPricingEditorPanel = forwardRef<
   const [pluginExpressions, setPluginExpressions] = useState<
     Record<string, string>
   >({})
+  const [videoPromo, setVideoPromo] = useState<VideoPromoConfig | null>(null)
   const [editorReloadToken, setEditorReloadToken] = useState(0)
   const autoSwitchedForRef = useRef<string | null>(null)
   const isEditMode = !!editData
@@ -304,6 +309,17 @@ export const ModelPricingEditorPanel = forwardRef<
   })
   const effectivePreview =
     previewRequest === debouncedPreviewRequest ? pricePreview.data : undefined
+  // Discount tiers come from the backend price matrix: a model it does not
+  // list gets no discount editor instead of guessed tiers.
+  const promoTiersQuery = useQuery({
+    queryKey: ['video-promo-tiers'],
+    queryFn: getVideoPromoTiers,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+    meta: { errorToast: false },
+  })
+  const promoTiers =
+    promoTiersQuery.data?.data?.[watchedValues.name.trim()] ?? []
   const usageSchemaByModel = useMemo(
     () =>
       new Map(
@@ -351,6 +367,7 @@ export const ModelPricingEditorPanel = forwardRef<
     conversionGeneration.current += 1
     setConversionReason('')
     setPluginExpressions(editData?.pluginBillingExpr ?? {})
+    setVideoPromo(editData?.videoPromo ?? null)
     setWasConverted(false)
     setConversionPreview(null)
     const nextLaneState = createInitialLaneState(editData)
@@ -413,7 +430,12 @@ export const ModelPricingEditorPanel = forwardRef<
         pricingMode !== initialPricingMode ||
         billingExpr !== initialBillingExpr ||
         requestRuleExpr !== (editData?.requestRuleExpr ?? '') ||
-        !pluginExpressionsEqual(pluginExpressions, editData?.pluginBillingExpr)
+        !pluginExpressionsEqual(
+          pluginExpressions,
+          editData?.pluginBillingExpr
+        ) ||
+        videoPromoSignature(videoPromo) !==
+          videoPromoSignature(editData?.videoPromo)
     )
   }, [
     onDirtyChange,
@@ -425,6 +447,7 @@ export const ModelPricingEditorPanel = forwardRef<
     initialPricingMode,
     initialBillingExpr,
     pluginExpressions,
+    videoPromo,
   ])
 
   const setFormValue = (field: keyof ModelPricingFormValues, value: string) => {
@@ -800,10 +823,15 @@ export const ModelPricingEditorPanel = forwardRef<
         }
         const isValid = await form.trigger()
         if (!isValid || !validatePricingValues()) return null
-        return buildSubmitData(form.getValues())
+        // The discount is not part of the model pricing; each host saves it
+        // to its own option (see video-promo.ts).
+        return {
+          ...buildSubmitData(form.getValues()),
+          videoPromo: videoPromo ?? undefined,
+        }
       },
     }),
-    [form, validatePricingValues, buildSubmitData]
+    [form, validatePricingValues, buildSubmitData, videoPromo]
   )
 
   const expressionEditor = taskUsageSchema ? (
@@ -1142,6 +1170,16 @@ export const ModelPricingEditorPanel = forwardRef<
                     </TabsContent>
                   </Tabs>
                 </TaskPluginPricingEditor>
+
+                {(promoTiers.length > 0 || videoPromo) && (
+                  <VideoPromoEditor
+                    key={`${editorReloadToken}:${watchedValues.name}`}
+                    modelName={watchedValues.name.trim()}
+                    tiers={promoTiers}
+                    value={videoPromo}
+                    onChange={setVideoPromo}
+                  />
+                )}
               </FieldGroup>
 
               <aside

@@ -19,13 +19,15 @@ For commercial licensing, please contact support@quantumnous.com
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useState,
   type ChangeEvent,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { dateToUnixTimestamp } from '@/lib/time'
+
+import { DateTimePicker } from '@/components/datetime-picker'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -33,8 +35,10 @@ import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { DateTimePicker } from '@/components/datetime-picker'
+import { dateToUnixTimestamp } from '@/lib/time'
+
 import type { VideoPromoConfig } from '../types'
+import { videoPromoError } from './video-promo'
 
 /** 后端 base 档对应 480p/720p 共用价,展示时换成运营看得懂的口径。 */
 const BASE_TIER = 'base'
@@ -81,6 +85,7 @@ export function VideoPromoEditor({
   onChange,
 }: VideoPromoEditorProps) {
   const { t } = useTranslation()
+  const inputIdPrefix = useId()
   const [editMode, setEditMode] = useState<'visual' | 'json'>('visual')
   const [jsonText, setJsonText] = useState('')
 
@@ -156,8 +161,19 @@ export function VideoPromoEditor({
     setEditMode('visual')
   }, [emit, jsonText, t])
 
+  // JSON edits apply as soon as they parse, so saving from JSON mode never
+  // drops them. Unparsable text or an incomplete discount marks the editor
+  // invalid, which stops the pricing panel from committing.
+  const problem =
+    editMode === 'json' && parsePromoJson(jsonText) === null
+      ? 'Invalid video promo JSON format'
+      : videoPromoError(value, tiers)
+
   return (
-    <div className='space-y-4'>
+    <div
+      className='space-y-4'
+      data-billing-invalid={problem ? true : undefined}
+    >
       <div className='flex items-center justify-between gap-2'>
         <div className='flex items-center gap-2'>
           <Label>{t('Video limited-time discount')}</Label>
@@ -188,22 +204,33 @@ export function VideoPromoEditor({
         </div>
       </div>
 
-      {editMode === 'json' ? (
+      {problem ? (
+        <Alert variant='destructive'>
+          <AlertDescription>{t(problem)}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {editMode === 'json' && (
         <Textarea
+          aria-label={t('Video limited-time discount')}
           value={jsonText}
-          onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
+          onChange={(e: ChangeEvent<HTMLTextAreaElement>) => {
             setJsonText(e.target.value)
-          }
+            const parsed = parsePromoJson(e.target.value)
+            if (parsed) emit(parsed)
+          }}
           className='min-h-40 font-mono text-xs'
           spellCheck={false}
         />
-      ) : tiers.length === 0 ? (
+      )}
+      {editMode === 'visual' && tiers.length === 0 && (
         <Alert>
           <AlertDescription>
             {t('This model has no video pricing tiers')}
           </AlertDescription>
         </Alert>
-      ) : (
+      )}
+      {editMode === 'visual' && tiers.length > 0 && (
         <div className='space-y-3'>
           {tiers.map((tier) => {
             const factor = factors[tier]
@@ -212,8 +239,11 @@ export function VideoPromoEditor({
             return (
               <div key={tier} className='flex items-end gap-3'>
                 <Field className='w-40'>
-                  <FieldLabel>{tierLabel(tier)}</FieldLabel>
+                  <FieldLabel htmlFor={`${inputIdPrefix}-${tier}`}>
+                    {tierLabel(tier)}
+                  </FieldLabel>
                   <Input
+                    id={`${inputIdPrefix}-${tier}`}
                     type='number'
                     step='0.01'
                     min='0'

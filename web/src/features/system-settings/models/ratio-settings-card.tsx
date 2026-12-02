@@ -52,6 +52,11 @@ import {
   normalizeJsonString,
   validateJsonString,
 } from './utils'
+import {
+  changedVideoPromos,
+  parseVideoPromoMap,
+  saveVideoPromos,
+} from './video-promo'
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
@@ -390,7 +395,12 @@ export function RatioSettingsCard({
         const visibilityChanged =
           normalized.ExposeRatioEnabled !==
           modelNormalizedDefaults.current.ExposeRatioEnabled
-        if (!changes.length && !visibilityChanged) {
+        const promoChanges = changedVideoPromos(
+          parseVideoPromoMap(modelNormalizedDefaults.current.VideoPromo),
+          parseVideoPromoMap(normalized.VideoPromo)
+        )
+        const promoChanged = Object.keys(promoChanges).length > 0
+        if (!changes.length && !visibilityChanged && !promoChanged) {
           toast.info(t('No model price changes to save'))
           return
         }
@@ -401,6 +411,7 @@ export function RatioSettingsCard({
             value: normalized.ExposeRatioEnabled,
           })
         }
+        if (promoChanged) await saveVideoPromos(promoChanges)
         const refreshed = await pricingQuery.refetch()
         setPricingBaseline(refreshed.data ?? null)
         modelNormalizedDefaults.current = normalized

@@ -74,6 +74,11 @@ import {
   buildModelRatioColumns,
   TASK_PRICING_MODE_FILTER,
 } from './model-ratio-table-columns'
+import {
+  parseVideoPromoMap,
+  videoPromoSignature,
+  withModelVideoPromo,
+} from './video-promo'
 
 type ModelRatioVisualEditorProps = {
   savedModelPrice: string
@@ -366,6 +371,7 @@ const ModelRatioVisualEditorComponent = forwardRef<
         billingExpr: editableModel.billingExpr,
         pluginBillingExpr: editableModel.pluginBillingExpr,
         requestRuleExpr: editableModel.requestRuleExpr,
+        videoPromo: editableModel.videoPromo,
       })
       setEditorOpen(true)
       if (isMobile) setSheetOpen(true)
@@ -480,6 +486,13 @@ const ModelRatioVisualEditorComponent = forwardRef<
         'billing_setting.billing_expr',
         JSON.stringify(billingExprMap, null, 2)
       )
+      const promos = parseVideoPromoMap(videoPromo)
+      if (name in promos) {
+        onChange(
+          'billing_setting.video_promo',
+          JSON.stringify(withModelVideoPromo(promos, name, null), null, 2)
+        )
+      }
 
       if (editingModelNameRef.current === name) {
         setEditData(null)
@@ -499,6 +512,7 @@ const ModelRatioVisualEditorComponent = forwardRef<
       billingMode,
       billingExpr,
       pluginBillingExpr,
+      videoPromo,
       onChange,
     ]
   )
@@ -565,6 +579,22 @@ const ModelRatioVisualEditorComponent = forwardRef<
       })
       const updated = applyPricingDraft(options, data, targetNames)
       for (const [key, value] of Object.entries(updated)) onChange(key, value)
+      // A discount belongs to the edited model and its pricing tiers, so a
+      // batch copy never spreads it to the target models.
+      const promos = parseVideoPromoMap(videoPromo)
+      if (
+        videoPromoSignature(promos[data.name]) !==
+        videoPromoSignature(data.videoPromo)
+      ) {
+        onChange(
+          'billing_setting.video_promo',
+          JSON.stringify(
+            withModelVideoPromo(promos, data.name, data.videoPromo),
+            null,
+            2
+          )
+        )
+      }
     },
     [
       modelPrice,
@@ -578,6 +608,7 @@ const ModelRatioVisualEditorComponent = forwardRef<
       billingMode,
       billingExpr,
       pluginBillingExpr,
+      videoPromo,
       onChange,
     ]
   )

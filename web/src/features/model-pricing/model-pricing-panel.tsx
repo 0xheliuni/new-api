@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -35,6 +36,11 @@ import {
   ModelPricingEditorPanel,
   type ModelPricingEditorPanelHandle,
 } from '@/features/system-settings/models/model-pricing-sheet'
+import {
+  changedVideoPromos,
+  getStoredVideoPromos,
+  saveVideoPromos,
+} from '@/features/system-settings/models/video-promo'
 import { handleServerError } from '@/lib/handle-server-error'
 import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
 import { useSystemConfigStore } from '@/stores/system-config-store'
@@ -64,6 +70,16 @@ export function ModelPricingPanel(props: {
   const canEdit = useCanEditModelPricing()
   const query = useModelPricing([props.modelName], Boolean(props.modelName))
   const save = useSaveModelPricing()
+  // Video discounts live in their own option, outside the model pricing API.
+  const promoQuery = useQuery({
+    queryKey: ['video-promos'],
+    queryFn: getStoredVideoPromos,
+    enabled: canEdit,
+    retry: false,
+    refetchOnWindowFocus: false,
+    meta: { errorToast: false },
+  })
+  const savedPromo = promoQuery.data?.[props.modelName]
   const [entry, setEntry] = useState<ModelPricingEntry | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
   const editor = useRef<ModelPricingEditorPanelHandle>(null)
@@ -75,8 +91,8 @@ export function ModelPricingPanel(props: {
       values['billing_setting.billing_expr'] =
         entry.effective['billing_setting.billing_expr']
     }
-    return pricingRow(entry.model_name, values)
-  }, [entry])
+    return { ...pricingRow(entry.model_name, values), videoPromo: savedPromo }
+  }, [entry, savedPromo])
 
   useEffect(() => {
     const loaded = query.data?.entries.find(
@@ -100,6 +116,14 @@ export function ModelPricingPanel(props: {
           reset,
         },
       ])
+      const promoChanges = changedVideoPromos(
+        { [entry.model_name]: savedPromo },
+        { [entry.model_name]: draft ? draft.videoPromo : savedPromo }
+      )
+      if (Object.keys(promoChanges).length > 0) {
+        await saveVideoPromos(promoChanges)
+        await promoQuery.refetch()
+      }
       const refreshed = await query.refetch()
       setEntry(
         refreshed.data?.entries.find(
@@ -128,7 +152,7 @@ export function ModelPricingPanel(props: {
       />
     )
   }
-  if (!editData || !entry) return <LoadingState />
+  if (!editData || !entry || promoQuery.isPending) return <LoadingState />
   const effectivePricing = modelPricingDisplay(entry)
   const siteCurrency = getSitePricingCurrency(currencyConfig)
   const currency =
