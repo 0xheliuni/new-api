@@ -76,6 +76,7 @@ import {
   formatUseTime,
 } from '@/lib/format'
 import { translateServerText } from '@/lib/server-error-message'
+import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
 import { AuditDetailFields } from '../../audit/components/audit-detail-fields'
@@ -538,6 +539,93 @@ const buildTierLabelMap = (
   '4k': '4K',
 })
 
+// VideoPricingBreakdown shows how a per-token video model (dreamina-seedance2
+// etc.) was priced: the list unit price, a limited-time discount when one
+// applied, and the net unit price the charge was computed from.
+function VideoPricingBreakdown(props: { log: UsageLog; other: LogOtherData }) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const { log, other } = props
+  const unit = other.video_unit_price
+  if (unit == null || !Number.isFinite(unit)) return null
+
+  const tokens = other.video_tokens || log.completion_tokens || 0
+  const groupRatio =
+    other.user_group_ratio != null &&
+    Number.isFinite(other.user_group_ratio) &&
+    other.user_group_ratio !== -1
+      ? other.user_group_ratio
+      : (other.group_ratio ?? 1)
+  const formatUnitPrice = (usd: number) =>
+    `${formatBillingCurrencyFromUSD(usd, {
+      digitsLarge: 4,
+      digitsSmall: 6,
+      abbreviate: false,
+    })}/M`
+
+  const rows: Array<{ label: string; value: string }> = []
+  if (other.video_resolution_tier) {
+    rows.push({
+      label: t('Resolution Tier'),
+      value:
+        buildTierLabelMap(t)[other.video_resolution_tier] ??
+        other.video_resolution_tier,
+    })
+  }
+  rows.push({
+    label: t('Video Input'),
+    value: other.video_has_input ? t('Yes') : t('No'),
+  })
+  rows.push({ label: t('List Unit Price'), value: formatUnitPrice(unit) })
+
+  // A full-price request gets no discount rows.
+  const promo = other.video_promo_factor
+  const hasPromo =
+    promo != null && Number.isFinite(promo) && promo > 0 && promo < 1
+  const netUnit = hasPromo ? (other.video_net_unit_price ?? unit * promo) : unit
+  if (hasPromo) {
+    rows.push({
+      label: t('Promo Discount'),
+      value: `${promo.toFixed(4)}x (${t('{{percent}}% off', {
+        percent: Math.round((1 - promo) * 1000) / 10,
+      })})`,
+    })
+    rows.push({ label: t('Net Unit Price'), value: formatUnitPrice(netUnit) })
+    if (other.video_promo_start_at && other.video_promo_end_at) {
+      rows.push({
+        label: t('Promo Window'),
+        value: `${formatDateTimeObject(new Date(other.video_promo_start_at * 1000))} ~ ${formatDateTimeObject(new Date(other.video_promo_end_at * 1000))}`,
+      })
+    }
+  }
+  if (tokens > 0) {
+    rows.push({
+      label: t('Billed Tokens'),
+      value: formatNumber(tokens, locale),
+    })
+  }
+  rows.push({ label: t('Group Ratio'), value: `${groupRatio.toFixed(4)}x` })
+
+  // The pre-consume row has no token count and no actual_quota; only a row
+  // with both can show a formula whose two sides agree.
+  const showFormula = tokens > 0 && other.actual_quota != null
+
+  return (
+    <DetailSection label={t('Video Pricing')}>
+      {rows.map((row) => (
+        <DetailRow key={row.label} label={row.label} value={row.value} mono />
+      ))}
+      {showFormula && (
+        <DetailRow
+          label={t('Billing Formula')}
+          value={`${formatUnitPrice(netUnit)} × ${formatNumber(tokens, locale)} ÷ ${formatNumber(1_000_000, locale)} × ${groupRatio.toFixed(4)} = ${formatLogQuota(other.actual_quota ?? log.quota)}`}
+          mono
+        />
+      )}
+    </DetailSection>
+  )
+}
+
 // SeedanceTaskSection renders the task-info block for async video task logs
 // (seedance / wan3.0-video). It shows status, request parameters, quota, and IDs.
 function SeedanceTaskSection(props: { log: UsageLog }) {
@@ -562,9 +650,15 @@ function SeedanceTaskSection(props: { log: UsageLog }) {
   if (ti.duration_s && ti.duration_s > 0) {
     rows.push({ label: t('Duration (s)'), value: String(ti.duration_s) })
   }
-  rows.push({ label: t('Reference Video'), value: ti.has_input ? t('Yes') : t('No') })
+  rows.push({
+    label: t('Reference Video'),
+    value: ti.has_input ? t('Yes') : t('No'),
+  })
   if (ti.output_tokens && ti.output_tokens > 0) {
-    rows.push({ label: t('Output Tokens'), value: ti.output_tokens.toLocaleString() })
+    rows.push({
+      label: t('Output Tokens'),
+      value: ti.output_tokens.toLocaleString(),
+    })
   }
   if (ti.effective_ratio && ti.effective_ratio > 0) {
     rows.push({
@@ -594,8 +688,8 @@ function SeedanceTaskSection(props: { log: UsageLog }) {
       <div className='flex items-center gap-2 py-1'>
         <TaskStatusBadge status={ti.status} progress={ti.progress} />
       </div>
-      {rows.map((row, idx) => (
-        <DetailRow key={idx} label={row.label} value={row.value} mono />
+      {rows.map((row) => (
+        <DetailRow key={row.label} label={row.label} value={row.value} mono />
       ))}
     </DetailSection>
   )
@@ -1547,6 +1641,11 @@ export function DetailsDialog(props: DetailsDialogProps) {
             other={other}
             isAdmin={props.isAdmin}
           />
+        )}
+
+        {/* Video pricing breakdown (dreamina-seedance2 etc.) */}
+        {isConsume && other && !isViolation && (
+          <VideoPricingBreakdown log={props.log} other={other} />
         )}
 
         {/* Tiered pricing breakdown (when billing_mode is tiered_expr) */}
