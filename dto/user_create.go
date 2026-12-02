@@ -20,4 +20,13 @@ type CreateUserRequest struct {
 	Group       *string `json:"group,omitempty"`
 	Quota       *int    `json:"quota,omitempty"`
 	Remark      string  `json:"remark,omitempty"`
+	// BillingAccount 可选的客户账户：授信填授信额度，预付填预付金额（保存为第一笔收款）。
+	BillingAccount *CreateUserBillingAccount `json:"billing_account,omitempty"`
+}
+
+// CreateUserBillingAccount 创建用户时一并设置的客户账户，金额单位为美元。
+type CreateUserBillingAccount struct {
+	SettlementType string  `json:"settlement_type"`
+	CreditLimit    float64 `json:"credit_limit"`
+	PrepaidAmount  float64 `json:"prepaid_amount"`
 }

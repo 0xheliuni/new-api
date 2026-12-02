@@ -194,3 +194,79 @@ func TestBillingAccountChecksRoleAndOwnership(t *testing.T) {
 	require.True(t, ok)
 	assert.Len(t, view.Payments, 1, "a payment must not be deleted through another user's path")
 }
+
+// 创建用户时带账户：授信写账户，预付写账户和第一笔收款（收款日期 = 起算时间 = 创建时间，备注「预付」）。
+func TestCreateUserWithBillingAccount(t *testing.T) {
+	billingAccountTestDB(t)
+	root := common.RoleRootUser
+
+	ok, msg, _ := decodeBillingResponse[any](t, serveBillingAccount(root, http.MethodPost, "/api/user/",
+		`{"username":"credit-co","password":"password-123","role":1,"billing_account":{"settlement_type":"credit","credit_limit":2000}}`))
+	require.True(t, ok, msg)
+	var credit model.User
+	require.NoError(t, model.DB.Where("username = ?", "credit-co").First(&credit).Error)
+	account, err := model.GetCustomerAccount(credit.Id)
+	require.NoError(t, err)
+	require.NotNil(t, account)
+	assert.Equal(t, model.SettlementTypeCredit, account.SettlementType)
+	assert.EqualValues(t, 2_000_000_000, account.CreditLimitMicroUSD)
+	payments, err := model.ListCustomerPayments(credit.Id, 0)
+	require.NoError(t, err)
+	assert.Empty(t, payments)
+
+	ok, msg, _ = decodeBillingResponse[any](t, serveBillingAccount(root, http.MethodPost, "/api/user/",
+		`{"username":"prepaid-co","password":"password-123","role":1,"billing_account":{"settlement_type":"prepaid","prepaid_amount":500}}`))
+	require.True(t, ok, msg)
+	var prepaid model.User
+	require.NoError(t, model.DB.Where("username = ?", "prepaid-co").First(&prepaid).Error)
+	account, err = model.GetCustomerAccount(prepaid.Id)
+	require.NoError(t, err)
+	require.NotNil(t, account)
+	assert.Zero(t, account.CreditLimitMicroUSD)
+	payments, err = model.ListCustomerPayments(prepaid.Id, 0)
+	require.NoError(t, err)
+	require.Len(t, payments, 1)
+	assert.EqualValues(t, 500_000_000, payments[0].AmountMicroUSD)
+	assert.Equal(t, account.StartAt, payments[0].PaidAt)
+	assert.Equal(t, "预付", payments[0].Note)
+	assert.Equal(t, 1, payments[0].CreatedBy)
+
+	var actions []string
+	require.NoError(t, model.LOG_DB.Model(&model.AuditLog{}).Order("id").Pluck("action", &actions).Error)
+	assert.Equal(t, []string{"user.create", "customer_account.update", "user.create", "customer_account.update", "customer_payment.create"}, actions)
+}
+
+// 账户填错时不创建用户；写首笔收款失败时，用户、账户一起回滚。
+func TestCreateUserWithBillingAccountIsAtomic(t *testing.T) {
+	billingAccountTestDB(t)
+	root := common.RoleRootUser
+
+	for _, tc := range []struct {
+		name, account, message string
+	}{
+		{"credit without a limit", `{"settlement_type":"credit"}`, msgCreditLimitRange},
+		{"prepaid without an amount", `{"settlement_type":"prepaid"}`, "Prepaid amount must be greater than 0 and at most 1,000,000,000 USD"},
+		{"unknown settlement type", `{"settlement_type":"barter"}`, msgInvalidSettlementType},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ok, msg, _ := decodeBillingResponse[any](t, serveBillingAccount(root, http.MethodPost, "/api/user/",
+				`{"username":"rejected-co","password":"password-123","role":1,"billing_account":`+tc.account+`}`))
+			assert.False(t, ok)
+			assert.Equal(t, tc.message, msg)
+			exists, err := model.CheckUserExistOrDeleted("rejected-co", "")
+			require.NoError(t, err)
+			assert.False(t, exists)
+		})
+	}
+
+	require.NoError(t, model.DB.Migrator().DropTable(&model.CustomerPayment{}))
+	ok, _, _ := decodeBillingResponse[any](t, serveBillingAccount(root, http.MethodPost, "/api/user/",
+		`{"username":"rollback-co","password":"password-123","role":1,"billing_account":{"settlement_type":"prepaid","prepaid_amount":10}}`))
+	assert.False(t, ok)
+	exists, err := model.CheckUserExistOrDeleted("rollback-co", "")
+	require.NoError(t, err)
+	assert.False(t, exists, "the user must be rolled back with the failed payment")
+	var accounts int64
+	require.NoError(t, model.DB.Model(&model.CustomerAccount{}).Count(&accounts).Error)
+	assert.Zero(t, accounts)
+}

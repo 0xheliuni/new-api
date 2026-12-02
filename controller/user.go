@@ -10,11 +10,11 @@ import (
 	"sync"
 
 	"github.com/QuantumNous/new-api/common"
+	hostdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
-	hostdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
@@ -1140,6 +1140,11 @@ func CreateUser(c *gin.Context) {
 		common.ApiErrorI18n(c, code)
 		return
 	}
+	billingAccount, firstPayment, billingErr := customerAccountForNewUser(req.BillingAccount, common.GetTimestamp(), c.GetInt("id"))
+	if billingErr != "" {
+		common.ApiErrorT(c, billingErr)
+		return
+	}
 	// Friendly pre-Insert dedup. The DB UNIQUE index is still the final guarantee
 	// (race-safe), but checking here lets us return i18n.MsgUserExists ("用户已存在")
 	// instead of a database-specific constraint-violation string.
@@ -1161,7 +1166,18 @@ func CreateUser(c *gin.Context) {
 		if err := cleanUser.InsertWithTx(tx, 0); err != nil {
 			return err
 		}
-		return nil
+		if billingAccount == nil {
+			return nil
+		}
+		billingAccount.UserId = cleanUser.Id
+		if err := model.SaveCustomerAccount(tx, billingAccount); err != nil {
+			return err
+		}
+		if firstPayment == nil {
+			return nil
+		}
+		firstPayment.UserId = cleanUser.Id
+		return model.CreateCustomerPayment(tx, firstPayment)
 	}); err != nil {
 		common.ApiError(c, err)
 		return
@@ -1177,6 +1193,23 @@ func CreateUser(c *gin.Context) {
 	recordManageAuditFor(c, cleanUser.Id, "user.create", map[string]any{
 		"username": cleanUser.Username,
 	})
+	if billingAccount != nil {
+		recordManageAuditFor(c, cleanUser.Id, "customer_account.update", map[string]any{
+			"username":        cleanUser.Username,
+			"settlement_type": billingAccount.SettlementType,
+			"credit_limit":    model.MicroUSDToUSD(billingAccount.CreditLimitMicroUSD),
+			"start_at":        billingAccount.StartAt,
+		})
+	}
+	if firstPayment != nil {
+		recordManageAuditFor(c, cleanUser.Id, "customer_payment.create", map[string]any{
+			"username":   cleanUser.Username,
+			"payment_id": firstPayment.Id,
+			"amount":     model.MicroUSDToUSD(firstPayment.AmountMicroUSD),
+			"paid_at":    firstPayment.PaidAt,
+			"note":       firstPayment.Note,
+		})
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "",

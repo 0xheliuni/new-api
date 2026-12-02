@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
+	hostdto "github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 
@@ -344,4 +345,35 @@ func DeleteUserBillingPayment(c *gin.Context) {
 		"note":       payment.Note,
 	})
 	common.ApiSuccess(c, nil)
+}
+
+// customerAccountForNewUser 校验创建用户时填的客户账户，起算时间为创建时间；不填返回 nil。
+// 预付金额保存为第一笔收款。第三个返回值非空时是前端可翻译的错误文案。
+func customerAccountForNewUser(req *hostdto.CreateUserBillingAccount, now int64, operatorId int) (*model.CustomerAccount, *model.CustomerPayment, string) {
+	if req == nil {
+		return nil, nil, ""
+	}
+	account := &model.CustomerAccount{SettlementType: req.SettlementType, StartAt: now}
+	switch req.SettlementType {
+	case model.SettlementTypeCredit:
+		if !customerAmountValid(req.CreditLimit) {
+			return nil, nil, msgCreditLimitRange
+		}
+		account.CreditLimitMicroUSD = model.USDToMicroUSD(req.CreditLimit)
+		return account, nil, ""
+	case model.SettlementTypePrepaid:
+		if !customerAmountValid(req.PrepaidAmount) {
+			return nil, nil, "Prepaid amount must be greater than 0 and at most 1,000,000,000 USD"
+		}
+		payment := &model.CustomerPayment{
+			AmountMicroUSD: model.USDToMicroUSD(req.PrepaidAmount),
+			PaidAt:         now,
+			Note:           "预付",
+			CreatedBy:      operatorId,
+			UpdatedBy:      operatorId,
+		}
+		return account, payment, ""
+	default:
+		return nil, nil, msgInvalidSettlementType
+	}
 }
