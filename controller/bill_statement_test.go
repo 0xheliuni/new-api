@@ -1,0 +1,160 @@
+package controller
+
+import (
+	"math"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func usdQuota(usd float64) int64 {
+	return int64(math.Round(usd * common.QuotaPerUnit))
+}
+
+// 待付 = max(0, 累计应付 − 已付)；剩余 = 授信额度 + 已付 − 累计应付，可为负；预付的授信额度为 0。
+func TestNewBillAccountTotalsAppliesTheFormulas(t *testing.T) {
+	cases := []struct {
+		name                                         string
+		creditUSD, payableUSD, paidUSD               float64
+		wantPayable, wantPaid, wantPending, wantLeft float64
+	}{
+		{"credit within the limit", 1000, 300, 100, 300, 100, 200, 800},
+		{"prepaid with balance left", 0, 300, 500, 300, 500, 0, 200},
+		{"prepaid overdrawn", 0, 600, 500, 600, 500, 100, -100},
+		{"settled exactly", 0, 250, 250, 250, 250, 0, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			account := &model.CustomerAccount{UserId: 2, CreditLimitMicroUSD: model.USDToMicroUSD(tc.creditUSD)}
+			totals := newBillAccountTotals(account, usdQuota(tc.payableUSD), model.USDToMicroUSD(tc.paidUSD), 99, 7)
+			assert.Equal(t, tc.wantPayable, totals.PayableUSD)
+			assert.Equal(t, tc.wantPaid, totals.PaidUSD)
+			assert.Equal(t, tc.wantPending, totals.PendingUSD)
+			assert.Equal(t, tc.wantLeft, totals.RemainingUSD)
+			assert.False(t, math.Signbit(totals.RemainingUSD) && totals.RemainingUSD == 0, "remaining must not be negative zero")
+			assert.Equal(t, roundTo6(tc.wantLeft*7), totals.RemainingCNY)
+			assert.EqualValues(t, 99, totals.AsOf)
+		})
+	}
+}
+
+// 账户金额截至结束时间：起算时间之前的消费不计；结束时间之后的消费和收款不计；
+// 起算时间之前的收款计入。本期金额只算开始到结束时间。
+func TestQueryBillStatementAllComputesTheAccountAsOfTheEndTime(t *testing.T) {
+	billingAccountTestDB(t)
+	const startAt, periodStart, periodEnd = int64(1_700_000_000), int64(1_700_100_000), int64(1_700_200_000)
+	require.NoError(t, model.SaveCustomerAccount(model.DB, &model.CustomerAccount{
+		UserId: 2, SettlementType: model.SettlementTypeCredit, CreditLimitMicroUSD: model.USDToMicroUSD(1000), StartAt: startAt,
+	}))
+	for _, payment := range []model.CustomerPayment{
+		{UserId: 2, AmountMicroUSD: model.USDToMicroUSD(40), PaidAt: startAt - 10, Note: "before the start", UpdatedBy: 1},
+		{UserId: 2, AmountMicroUSD: model.USDToMicroUSD(60), PaidAt: periodEnd, Note: "on the end day", UpdatedBy: 1},
+		{UserId: 2, AmountMicroUSD: model.USDToMicroUSD(999), PaidAt: periodEnd + 1, UpdatedBy: 1},
+	} {
+		require.NoError(t, model.CreateCustomerPayment(model.DB, &payment))
+	}
+	for _, log := range []*model.Log{
+		{UserId: 2, Username: "customer", Type: model.LogTypeConsume, CreatedAt: startAt - 1, ModelName: "m-a", Quota: int(usdQuota(500)), Other: `{"group_ratio":0.8}`},
+		{UserId: 2, Username: "customer", Type: model.LogTypeConsume, CreatedAt: startAt + 1, ModelName: "m-a", Quota: int(usdQuota(100)), Other: `{"group_ratio":0.8}`},
+		{UserId: 2, Username: "customer", Type: model.LogTypeConsume, CreatedAt: periodStart, ModelName: "m-a", Quota: int(usdQuota(80)), PromptTokens: 10, Other: `{"group_ratio":0.8}`},
+		{UserId: 2, Username: "customer", Type: model.LogTypeConsume, CreatedAt: periodStart + 5, ModelName: "m-b", Quota: int(usdQuota(140)), Other: `{"group_ratio":1,"user_group_ratio":0.7}`},
+		{UserId: 2, Username: "customer", Type: model.LogTypeRefund, CreatedAt: periodEnd, ModelName: "m-b", Quota: int(usdQuota(14)), Other: `{"group_ratio":1,"user_group_ratio":0.7}`},
+		{UserId: 2, Username: "customer", Type: model.LogTypeConsume, CreatedAt: periodEnd + 1, ModelName: "m-a", Quota: int(usdQuota(700)), Other: `{"group_ratio":0.8}`},
+		{UserId: 4, Username: "other", Type: model.LogTypeConsume, CreatedAt: periodStart, ModelName: "m-a", Quota: int(usdQuota(5)), Other: `{"group_ratio":1}`},
+	} {
+		require.NoError(t, model.LOG_DB.Create(log).Error)
+	}
+
+	c, rec := billQueryContext("/api/log/bill/statement?user_id=2&start_timestamp=1700100000&end_timestamp=1700200000&exchange_rate=7")
+	QueryBillStatementAll(c)
+	ok, msg, statement := decodeBillingResponse[billStatementDTO](t, rec)
+	require.True(t, ok, msg)
+
+	assert.Equal(t, "customer", statement.Customer.Username)
+	require.NotNil(t, statement.Account)
+	require.NotNil(t, statement.Totals)
+	assert.Equal(t, 306.0, statement.Totals.PayableUSD) // 100 + 80 + 140 − 14
+	assert.Equal(t, 100.0, statement.Totals.PaidUSD)    // 40 + 60
+	assert.Equal(t, 206.0, statement.Totals.PendingUSD)
+	assert.Equal(t, 794.0, statement.Totals.RemainingUSD)
+
+	assert.Equal(t, 206.0, statement.Period.Total.AmountUSD) // 80 + 140 − 14
+	require.Len(t, statement.Period.Models, 2)
+	first, second := statement.Period.Models[0], statement.Period.Models[1]
+	assert.Equal(t, "m-b", first.ModelName)
+	assert.Equal(t, 126.0, first.AmountUSD)
+	assert.Equal(t, 180.0, first.ListAmountUSD)
+	require.NotNil(t, first.DiscountRatio)
+	assert.Equal(t, 0.7, *first.DiscountRatio)
+	assert.Equal(t, billRatioSourceDedicated, first.RatioSource)
+	assert.Equal(t, "m-a", second.ModelName)
+	assert.Equal(t, billRatioSourceGroup, second.RatioSource)
+	assert.Equal(t, billRatioSourceMixed, statement.Period.Total.RatioSource)
+
+	require.Len(t, statement.Payments, 2)
+	assert.Equal(t, "on the end day", statement.Payments[0].Note)
+	assert.Equal(t, "operator", statement.Payments[0].Operator)
+}
+
+// 客户本人的汇总账单：收款只给日期和金额；导出功能关闭时拒绝。
+func TestQueryBillStatementSelfHidesPaymentDetails(t *testing.T) {
+	billingAccountTestDB(t)
+	require.NoError(t, model.SaveCustomerAccount(model.DB, &model.CustomerAccount{UserId: 2, SettlementType: model.SettlementTypePrepaid, StartAt: 1}))
+	require.NoError(t, model.CreateCustomerPayment(model.DB, &model.CustomerPayment{UserId: 2, AmountMicroUSD: 1_000_000, PaidAt: 5, Note: "internal note", UpdatedBy: 1}))
+
+	c, rec := billQueryContext("/api/log/self/bill/statement?end_timestamp=10")
+	c.Set("id", 2)
+	QueryBillStatementSelf(c)
+	ok, msg, statement := decodeBillingResponse[billStatementDTO](t, rec)
+	require.True(t, ok, msg)
+	require.Len(t, statement.Payments, 1)
+	assert.Equal(t, 1.0, statement.Payments[0].AmountUSD)
+	assert.NotContains(t, rec.Body.String(), "internal note")
+	assert.NotContains(t, rec.Body.String(), "operator")
+
+	prev := common.LogExportEnabled
+	common.LogExportEnabled = false
+	t.Cleanup(func() { common.LogExportEnabled = prev })
+	c, rec = billQueryContext("/api/log/self/bill/statement")
+	c.Set("id", 2)
+	QueryBillStatementSelf(c)
+	assert.Equal(t, 403, rec.Code)
+}
+
+// 客户汇总：列出本期有消费的客户和设置了账户的客户（并集），按本期应付倒序；账户金额只算当前页。
+func TestQueryBillCustomersListsConsumersAndAccountHolders(t *testing.T) {
+	billingAccountTestDB(t)
+	require.NoError(t, model.SaveCustomerAccount(model.DB, &model.CustomerAccount{UserId: 2, SettlementType: model.SettlementTypeCredit, CreditLimitMicroUSD: model.USDToMicroUSD(100), StartAt: 1}))
+	require.NoError(t, model.SaveCustomerAccount(model.DB, &model.CustomerAccount{UserId: 3, SettlementType: model.SettlementTypePrepaid, StartAt: 1}))
+	for _, log := range []*model.Log{
+		{UserId: 2, Username: "customer", Type: model.LogTypeConsume, CreatedAt: 50, ModelName: "m", Quota: int(usdQuota(10)), Other: `{"group_ratio":1}`},
+		{UserId: 4, Username: "other", Type: model.LogTypeConsume, CreatedAt: 50, ModelName: "m", Quota: int(usdQuota(30)), Other: `{"group_ratio":1}`},
+	} {
+		require.NoError(t, model.LOG_DB.Create(log).Error)
+	}
+
+	c, rec := billQueryContext("/api/log/bill/customers?start_timestamp=1&end_timestamp=100&exchange_rate=7&p=1&page_size=20")
+	QueryBillCustomers(c)
+	ok, msg, page := decodeBillingResponse[billCustomersPageDTO](t, rec)
+	require.True(t, ok, msg)
+	require.Equal(t, 3, page.Total)
+	ids := []int{page.Items[0].Customer.Id, page.Items[1].Customer.Id, page.Items[2].Customer.Id}
+	assert.Equal(t, []int{4, 2, 3}, ids)
+	assert.Nil(t, page.Items[0].Totals, "a user without an account has no account figures")
+	require.NotNil(t, page.Items[1].Totals)
+	assert.Equal(t, 90.0, page.Items[1].Totals.RemainingUSD)
+	assert.Equal(t, model.SettlementTypePrepaid, page.Items[2].SettlementType)
+	assert.Zero(t, page.Items[2].Period.AmountUSD)
+	assert.Equal(t, 40.0, page.Summary.AmountUSD)
+
+	c, rec = billQueryContext("/api/log/bill/customers?start_timestamp=1&end_timestamp=100&p=2&page_size=1")
+	QueryBillCustomers(c)
+	ok, msg, page = decodeBillingResponse[billCustomersPageDTO](t, rec)
+	require.True(t, ok, msg)
+	require.Len(t, page.Items, 1)
+	assert.Equal(t, 2, page.Items[0].Customer.Id)
+	assert.Equal(t, "customer", page.Items[0].Customer.DisplayName)
+}
