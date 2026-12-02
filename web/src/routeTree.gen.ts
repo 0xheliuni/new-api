@@ -35,6 +35,7 @@ import { Route as RankingsIndexRouteImport } from './routes/rankings/index'
 import { Route as SetupIndexRouteImport } from './routes/setup/index'
 import { Route as authUserResetRouteImport } from './routes/(auth)/user/reset'
 import { Route as AuthenticatedAvailabilityIndexRouteImport } from './routes/_authenticated/availability/index'
+import { Route as AuthenticatedBillManagementIndexRouteImport } from './routes/_authenticated/bill-management/index'
 import { Route as AuthenticatedChannelsIndexRouteImport } from './routes/_authenticated/channels/index'
 import { Route as AuthenticatedChatChatIdRouteImport } from './routes/_authenticated/chat/$chatId'
 import { Route as AuthenticatedCostIndexRouteImport } from './routes/_authenticated/cost/index'
@@ -205,6 +206,12 @@ const AuthenticatedAvailabilityIndexRoute =
   AuthenticatedAvailabilityIndexRouteImport.update({
     id: '/availability/',
     path: '/availability/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedBillManagementIndexRoute =
+  AuthenticatedBillManagementIndexRouteImport.update({
+    id: '/bill-management/',
+    path: '/bill-management/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedChannelsIndexRoute =
@@ -480,6 +487,7 @@ export interface FileRoutesByFullPath {
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/sso/channel/$channelId': typeof SsoChannelChannelIdRoute
   '/availability/': typeof AuthenticatedAvailabilityIndexRoute
+  '/bill-management/': typeof AuthenticatedBillManagementIndexRoute
   '/channels/': typeof AuthenticatedChannelsIndexRoute
   '/cost/': typeof AuthenticatedCostIndexRoute
   '/dashboard/': typeof AuthenticatedDashboardIndexRoute
@@ -546,6 +554,7 @@ export interface FileRoutesByTo {
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/sso/channel/$channelId': typeof SsoChannelChannelIdRoute
   '/availability': typeof AuthenticatedAvailabilityIndexRoute
+  '/bill-management': typeof AuthenticatedBillManagementIndexRoute
   '/channels': typeof AuthenticatedChannelsIndexRoute
   '/cost': typeof AuthenticatedCostIndexRoute
   '/dashboard': typeof AuthenticatedDashboardIndexRoute
@@ -616,6 +625,7 @@ export interface FileRoutesById {
   '/_authenticated/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
   '/sso/channel/$channelId': typeof SsoChannelChannelIdRoute
   '/_authenticated/availability/': typeof AuthenticatedAvailabilityIndexRoute
+  '/_authenticated/bill-management/': typeof AuthenticatedBillManagementIndexRoute
   '/_authenticated/channels/': typeof AuthenticatedChannelsIndexRoute
   '/_authenticated/cost/': typeof AuthenticatedCostIndexRoute
   '/_authenticated/dashboard/': typeof AuthenticatedDashboardIndexRoute
@@ -685,6 +695,7 @@ export interface FileRouteTypes {
     | '/usage-logs/audit'
     | '/sso/channel/$channelId'
     | '/availability/'
+    | '/bill-management/'
     | '/channels/'
     | '/cost/'
     | '/dashboard/'
@@ -751,6 +762,7 @@ export interface FileRouteTypes {
     | '/usage-logs/audit'
     | '/sso/channel/$channelId'
     | '/availability'
+    | '/bill-management'
     | '/channels'
     | '/cost'
     | '/dashboard'
@@ -820,6 +832,7 @@ export interface FileRouteTypes {
     | '/_authenticated/usage-logs/audit'
     | '/sso/channel/$channelId'
     | '/_authenticated/availability/'
+    | '/_authenticated/bill-management/'
     | '/_authenticated/channels/'
     | '/_authenticated/cost/'
     | '/_authenticated/dashboard/'
@@ -1058,6 +1071,13 @@ declare module '@tanstack/react-router' {
       path: '/availability'
       fullPath: '/availability/'
       preLoaderRoute: typeof AuthenticatedAvailabilityIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/bill-management/': {
+      id: '/_authenticated/bill-management/'
+      path: '/bill-management'
+      fullPath: '/bill-management/'
+      preLoaderRoute: typeof AuthenticatedBillManagementIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/channels/': {
@@ -1449,6 +1469,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedUsageLogsSectionRoute: typeof AuthenticatedUsageLogsSectionRoute
   AuthenticatedUsageLogsAuditRoute: typeof AuthenticatedUsageLogsAuditRoute
   AuthenticatedAvailabilityIndexRoute: typeof AuthenticatedAvailabilityIndexRoute
+  AuthenticatedBillManagementIndexRoute: typeof AuthenticatedBillManagementIndexRoute
   AuthenticatedChannelsIndexRoute: typeof AuthenticatedChannelsIndexRoute
   AuthenticatedCostIndexRoute: typeof AuthenticatedCostIndexRoute
   AuthenticatedDashboardIndexRoute: typeof AuthenticatedDashboardIndexRoute
@@ -1478,6 +1499,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedUsageLogsSectionRoute: AuthenticatedUsageLogsSectionRoute,
   AuthenticatedUsageLogsAuditRoute: AuthenticatedUsageLogsAuditRoute,
   AuthenticatedAvailabilityIndexRoute: AuthenticatedAvailabilityIndexRoute,
+  AuthenticatedBillManagementIndexRoute: AuthenticatedBillManagementIndexRoute,
   AuthenticatedChannelsIndexRoute: AuthenticatedChannelsIndexRoute,
   AuthenticatedCostIndexRoute: AuthenticatedCostIndexRoute,
   AuthenticatedDashboardIndexRoute: AuthenticatedDashboardIndexRoute,

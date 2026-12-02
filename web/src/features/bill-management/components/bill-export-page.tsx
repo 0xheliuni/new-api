@@ -16,17 +16,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-/**
- * Bill management page — usage-logs-style toolbar + table.
- * Filters live in a compact toolbar row (like the usage-logs filter bar), the
- * summary strip mirrors the usage-logs stat line, and the table uses
- * StaticDataTable so column styling matches the rest of the console.
- */
-import { useState } from 'react'
 import { Download, Search } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { useIsAdmin } from '@/hooks/use-admin'
+
+import {
+  StaticDataTable,
+  type StaticDataTableColumn,
+} from '@/components/data-table'
+import { SectionPageLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -38,12 +37,9 @@ import {
   SelectGroup,
   SelectItem,
 } from '@/components/ui/select'
-import { SectionPageLayout } from '@/components/layout'
-import {
-  StaticDataTable,
-  type StaticDataTableColumn,
-} from '@/components/data-table'
 import { LogsFilterField } from '@/features/usage-logs/components/logs-filter-toolbar'
+import { useIsAdmin } from '@/hooks/use-admin'
+
 import {
   exportBillSummary,
   getBillSummary,
@@ -62,6 +58,12 @@ function money(v: number, symbol: string): string {
   return `${symbol}${v.toFixed(6)}`
 }
 
+/**
+ * Bill management page — usage-logs-style toolbar + table.
+ * Filters live in a compact toolbar row (like the usage-logs filter bar), the
+ * summary strip mirrors the usage-logs stat line, and the table uses
+ * StaticDataTable so column styling matches the rest of the console.
+ */
 export function BillExportPage() {
   const { t } = useTranslation()
   const isAdmin = useIsAdmin()
@@ -398,7 +400,7 @@ export function BillExportPage() {
                 disabled={querying}
               >
                 <Search className='mr-1 size-3.5' />
-                {t('Query')}
+                {t('Search')}
               </Button>
               <Button
                 size='sm'
