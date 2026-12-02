@@ -28,6 +28,7 @@ import {
   ShieldAlert,
   Link2,
   CreditCard,
+  Images,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -61,6 +62,7 @@ import {
 import { getUserActionMessage } from '../lib'
 import type { User } from '../types'
 import { UserBindingDialog } from './dialogs/user-binding-dialog'
+import { UserAssetLimitDialog } from './user-asset-limit-dialog'
 import { useUsers } from './users-provider'
 
 const MANAGE_ACTION_TITLES: Record<AdminUserManageAction, string> = {
@@ -88,6 +90,19 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const [resetTwoFAOpen, setResetTwoFAOpen] = useState(false)
   const [bindingDialogOpen, setBindingDialogOpen] = useState(false)
   const [subscriptionsDialogOpen, setSubscriptionsDialogOpen] = useState(false)
+  const [assetLimitOpen, setAssetLimitOpen] = useState(false)
+
+  // The asset limit override is a sparse key in the user's setting JSON. An
+  // unreadable setting only seeds the dialog, so it falls back to "no override".
+  let currentAssetLimit = 0
+  try {
+    const setting = JSON.parse(user.setting || '{}') as {
+      volc_asset_limit?: number
+    }
+    currentAssetLimit = Number(setting.volc_asset_limit ?? 0)
+  } catch {
+    currentAssetLimit = 0
+  }
 
   const handleEdit = () => {
     setCurrentRow(user)
@@ -280,6 +295,20 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         <DropdownMenuItem
           onSelect={(event) => {
             event.preventDefault()
+            setAssetLimitOpen(true)
+          }}
+        >
+          {t('Asset Library Limit')}
+          <DropdownMenuShortcut>
+            <Images size={16} />
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+
+        <DropdownMenuSeparator />
+
+        <DropdownMenuItem
+          onSelect={(event) => {
+            event.preventDefault()
             setResetPasskeyOpen(true)
           }}
           disabled={isRoot}
@@ -352,6 +381,14 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         open={subscriptionsDialogOpen}
         onOpenChange={setSubscriptionsDialogOpen}
         user={{ id: user.id, username: user.username }}
+        onSuccess={triggerRefresh}
+      />
+
+      <UserAssetLimitDialog
+        open={assetLimitOpen}
+        onOpenChange={setAssetLimitOpen}
+        userId={user.id}
+        currentLimit={currentAssetLimit}
         onSuccess={triggerRefresh}
       />
     </div>
