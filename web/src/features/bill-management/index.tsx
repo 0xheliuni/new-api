@@ -23,6 +23,7 @@ import { SectionPageLayout } from '@/components/layout'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import { BillDetailTable } from './components/bill-detail-table'
+import { BillExportDialog } from './components/bill-export-dialog'
 import { BillSummaryTab } from './components/bill-summary-tab'
 import { useBillQuery } from './hooks/use-bill-query'
 
@@ -48,6 +49,9 @@ export function BillManagement() {
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Bill Management')}</SectionPageLayout.Title>
+      <SectionPageLayout.Actions>
+        <BillExportDialog />
+      </SectionPageLayout.Actions>
       <SectionPageLayout.Content>
         <Tabs value={query.tab} onValueChange={handleTabChange}>
           <TabsList>
