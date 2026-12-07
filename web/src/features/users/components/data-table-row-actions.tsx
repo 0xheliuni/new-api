@@ -29,6 +29,7 @@ import {
   Link2,
   CreditCard,
   Images,
+  Landmark,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -48,6 +49,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import type { AdminUserManageAction } from '@/features/auth/secure-verification'
+import { CustomerAccountDialog } from '@/features/bill-management/components/customer-account-dialog'
 import { UserSubscriptionsDialog } from '@/features/subscriptions/components/dialogs/user-subscriptions-dialog'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
@@ -91,6 +93,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const [bindingDialogOpen, setBindingDialogOpen] = useState(false)
   const [subscriptionsDialogOpen, setSubscriptionsDialogOpen] = useState(false)
   const [assetLimitOpen, setAssetLimitOpen] = useState(false)
+  const [customerAccountOpen, setCustomerAccountOpen] = useState(false)
 
   // The asset limit override is a sparse key in the user's setting JSON. An
   // unreadable setting only seeds the dialog, so it falls back to "no override".
@@ -304,6 +307,18 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           </DropdownMenuShortcut>
         </DropdownMenuItem>
 
+        <DropdownMenuItem
+          onSelect={(event) => {
+            event.preventDefault()
+            setCustomerAccountOpen(true)
+          }}
+        >
+          {t('Customer account')}
+          <DropdownMenuShortcut>
+            <Landmark size={16} />
+          </DropdownMenuShortcut>
+        </DropdownMenuItem>
+
         <DropdownMenuSeparator />
 
         <DropdownMenuItem
@@ -390,6 +405,12 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         userId={user.id}
         currentLimit={currentAssetLimit}
         onSuccess={triggerRefresh}
+      />
+
+      <CustomerAccountDialog
+        open={customerAccountOpen}
+        onOpenChange={setCustomerAccountOpen}
+        user={{ id: user.id, username: user.username }}
       />
     </div>
   )
