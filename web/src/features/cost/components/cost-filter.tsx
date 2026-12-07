@@ -16,31 +16,30 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useState } from 'react'
 import { CalendarRange } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+
+import { DateTimePicker } from '@/components/datetime-picker'
+import { Dialog } from '@/components/dialog'
+import {
+  DEFAULT_EXCHANGE_RATE,
+  ExchangeRateInput,
+  normalizeExchangeRate,
+} from '@/components/exchange-rate-input'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import {
+  LogsFilterField,
+  LogsFilterInput,
+} from '@/features/usage-logs/components/logs-filter-toolbar'
+import { formatDateStr } from '@/lib/format'
 import {
   dateToUnixTimestamp,
   getEndOfDay,
   getRollingDateRange,
   getStartOfDay,
 } from '@/lib/time'
-import { formatDateStr } from '@/lib/format'
-import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from '@/components/ui/input-group'
-import { DateTimePicker } from '@/components/datetime-picker'
-import { Dialog } from '@/components/dialog'
-import {
-  LogsFilterField,
-  LogsFilterInput,
-} from '@/features/usage-logs/components/logs-filter-toolbar'
-
-export const DEFAULT_EXCHANGE_RATE = 6.8
 
 export interface CostFilterValue {
   start: number
@@ -160,11 +159,10 @@ export function CostFilter({ value, onApply }: CostFilterProps) {
   }
 
   const handleSearch = () => {
-    const rate =
-      Number.isFinite(draft.exchange_rate) && draft.exchange_rate > 0
-        ? draft.exchange_rate
-        : DEFAULT_EXCHANGE_RATE
-    onApply({ ...draft, exchange_rate: rate })
+    onApply({
+      ...draft,
+      exchange_rate: normalizeExchangeRate(draft.exchange_rate),
+    })
   }
 
   const handleReset = () => {
@@ -202,7 +200,9 @@ export function CostFilter({ value, onApply }: CostFilterProps) {
                 <Button variant='outline' onClick={() => setRangeOpen(false)}>
                   {t('Cancel')}
                 </Button>
-                <Button onClick={() => applyRange(rangeDraftStart, rangeDraftEnd)}>
+                <Button
+                  onClick={() => applyRange(rangeDraftStart, rangeDraftEnd)}
+                >
                   {t('Apply')}
                 </Button>
               </>
@@ -298,26 +298,14 @@ export function CostFilter({ value, onApply }: CostFilterProps) {
         </LogsFilterField>
 
         <LogsFilterField>
-          <InputGroup className='h-8 w-full min-w-0'>
-            <InputGroupAddon>$1 =</InputGroupAddon>
-            <InputGroupInput
-              aria-label={t('Revenue exchange rate')}
-              type='number'
-              step={0.1}
-              value={
-                Number.isFinite(draft.exchange_rate) ? draft.exchange_rate : ''
-              }
-              onChange={(e) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  exchange_rate:
-                    e.target.value === '' ? NaN : Number(e.target.value),
-                }))
-              }
-              onKeyDown={handleKeyDown}
-            />
-            <InputGroupAddon align='inline-end'>CNY</InputGroupAddon>
-          </InputGroup>
+          <ExchangeRateInput
+            aria-label={t('Revenue exchange rate')}
+            value={draft.exchange_rate}
+            onChange={(rate) =>
+              setDraft((prev) => ({ ...prev, exchange_rate: rate }))
+            }
+            onKeyDown={handleKeyDown}
+          />
           {/* Cost is settled at each price version's own frozen rate, so this
               field no longer moves it — say so, or it reads as a cost knob. */}
           <p className='text-muted-foreground mt-1 text-xs'>

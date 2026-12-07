@@ -17,8 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useMemo } from 'react'
-import { useSystemConfigStore } from '@/stores/system-config-store'
+
 import { getBillingDisplayMeta } from '@/lib/currency'
+import { useSystemConfigStore } from '@/stores/system-config-store'
+
 import type {
   CostBreakdownRow,
   CostGranularity,
@@ -32,23 +34,29 @@ import type {
  * admin-configured display currency — the cost report mixes both
  * currencies intentionally (list price in USD, settled cost in CNY).
  */
-export function formatUsd(value: number | null | undefined): string {
+export function formatUsd(
+  value: number | null | undefined,
+  maximumFractionDigits = 2
+): string {
   if (value == null || Number.isNaN(value)) return '-'
   return new Intl.NumberFormat(undefined, {
     style: 'currency',
     currency: 'USD',
     currencyDisplay: 'narrowSymbol',
-    maximumFractionDigits: 2,
+    maximumFractionDigits,
   }).format(value)
 }
 
-export function formatCny(value: number | null | undefined): string {
+export function formatCny(
+  value: number | null | undefined,
+  maximumFractionDigits = 2
+): string {
   if (value == null || Number.isNaN(value)) return '-'
   return new Intl.NumberFormat(undefined, {
     style: 'currency',
     currency: 'CNY',
     currencyDisplay: 'narrowSymbol',
-    maximumFractionDigits: 2,
+    maximumFractionDigits,
   }).format(value)
 }
 
@@ -110,7 +118,8 @@ export function useCostCurrency(): CostCurrency {
     // exhaustive for the type checker.
     const symbol = meta.kind === 'tokens' ? '$' : meta.symbol
     const rateFromUsd = meta.kind === 'tokens' ? 1 : meta.exchangeRate
-    const currencyCode = meta.kind === 'currency' ? meta.currencyCode : undefined
+    const currencyCode =
+      meta.kind === 'currency' ? meta.currencyCode : undefined
 
     const format = (value: number | null | undefined): string => {
       if (value == null || Number.isNaN(value)) return '-'
@@ -160,7 +169,8 @@ export function resolveDualMoney(
   amount: number | null | undefined,
   native: MoneyPrimaryCurrency,
   primary: MoneyPrimaryCurrency,
-  exchangeRate: number
+  exchangeRate: number,
+  maximumFractionDigits = 2
 ): DualMoneyText {
   if (amount == null || Number.isNaN(amount)) {
     return { primary: '-', secondary: '-' }
@@ -168,18 +178,21 @@ export function resolveDualMoney(
   const usd = native === 'usd' ? amount : deriveUsdFromCny(amount, exchangeRate)
   const cny = native === 'cny' ? amount : deriveCnyFromUsd(amount, exchangeRate)
   return primary === 'cny'
-    ? { primary: formatCny(cny), secondary: formatUsd(usd) }
-    : { primary: formatUsd(usd), secondary: formatCny(cny) }
+    ? {
+        primary: formatCny(cny, maximumFractionDigits),
+        secondary: formatUsd(usd, maximumFractionDigits),
+      }
+    : {
+        primary: formatUsd(usd, maximumFractionDigits),
+        secondary: formatCny(cny, maximumFractionDigits),
+      }
 }
 
 /**
  * Derive a USD amount from a CNY-only field (cost_cny/profit_cny) using the
  * exchange rate echoed by the cost overview response / filter bar.
  */
-export function deriveUsdFromCny(
-  cny: number,
-  exchangeRate: number
-): number {
+export function deriveUsdFromCny(cny: number, exchangeRate: number): number {
   return exchangeRate > 0 ? cny / exchangeRate : 0
 }
 
@@ -313,7 +326,8 @@ export function mergeBreakdown(
         : round6(acc.request_count / (acc.request_count + acc.error_count))
     acc.cache_rate =
       inputTokens === 0 ? 0 : round6(acc.cache_read_tokens / inputTokens)
-    acc.avg_ttft_ms = acc.frt_count === 0 ? 0 : round6(acc.frt_sum_ms / acc.frt_count)
+    acc.avg_ttft_ms =
+      acc.frt_count === 0 ? 0 : round6(acc.frt_sum_ms / acc.frt_count)
     // Re-derived from the summed totals, not averaged across rows — matches
     // `deriveRates` in controller/cost_stat.go.
     acc.effective_discount_known = acc.list_usd !== 0
@@ -384,7 +398,9 @@ export function trimRatioNumber(value: number | null | undefined): string {
  * user row's cost ratio is a single channel's configured value (exact) or a
  * weighted blend across channels (prefixed with ≈ in the UI).
  */
-export function breakdownChannelCount(rows: CostBreakdownRow[] | undefined): number {
+export function breakdownChannelCount(
+  rows: CostBreakdownRow[] | undefined
+): number {
   if (!rows?.length) return 0
   return new Set(rows.map((r) => r.channel_id ?? 0)).size
 }
@@ -458,7 +474,9 @@ export function getThemeChartColors(): string[] {
   const bodyStyle = window.getComputedStyle(document.body)
   const rootStyle = window.getComputedStyle(document.documentElement)
   return THEME_CHART_COLOR_VARIABLES.map((name) =>
-    (bodyStyle.getPropertyValue(name) || rootStyle.getPropertyValue(name)).trim()
+    (
+      bodyStyle.getPropertyValue(name) || rootStyle.getPropertyValue(name)
+    ).trim()
   ).filter(Boolean)
 }
 

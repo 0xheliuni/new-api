@@ -16,18 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+
+import { DEFAULT_EXCHANGE_RATE } from '@/components/exchange-rate-input'
 import { SectionPageLayout } from '@/components/layout'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+
 import { getCostOverview } from './api'
 import { CostCharts } from './components/cost-charts'
 import { CostDimensionTable } from './components/cost-dimension-table'
 import {
   CostFilter,
-  DEFAULT_EXCHANGE_RATE,
   defaultFilterValue,
   type CostFilterValue,
 } from './components/cost-filter'

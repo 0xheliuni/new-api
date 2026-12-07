@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { cn } from '@/lib/utils'
+
 import { resolveDualMoney, type MoneyPrimaryCurrency } from '../lib'
 
 interface MoneyDualCellProps {
@@ -27,6 +28,8 @@ interface MoneyDualCellProps {
   primary: MoneyPrimaryCurrency
   /** Query rate used to convert between USD and CNY. */
   exchangeRate: number
+  /** 小数位上限，默认 2；账单金额用 6。 */
+  maximumFractionDigits?: number
   /** Applied to the primary (top) line only, e.g. profit's green/red sign coloring. */
   primaryClassName?: string
   className?: string
@@ -43,6 +46,7 @@ export function MoneyDualCell({
   native,
   primary,
   exchangeRate,
+  maximumFractionDigits,
   primaryClassName,
   className,
 }: MoneyDualCellProps) {
@@ -50,7 +54,8 @@ export function MoneyDualCell({
     amount,
     native,
     primary,
-    exchangeRate
+    exchangeRate,
+    maximumFractionDigits
   )
   return (
     <div
@@ -60,9 +65,7 @@ export function MoneyDualCell({
       )}
     >
       <span className={primaryClassName}>{primaryText}</span>
-      <span className='text-muted-foreground text-[11px]'>
-        {secondaryText}
-      </span>
+      <span className='text-muted-foreground text-[11px]'>{secondaryText}</span>
     </div>
   )
 }

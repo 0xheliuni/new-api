@@ -23,6 +23,7 @@ import { Fragment, type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { StaticDataTable } from '@/components/data-table'
+import { DEFAULT_EXCHANGE_RATE } from '@/components/exchange-rate-input'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -62,7 +63,6 @@ import type {
   CostDimensionRow,
   CostMoney,
 } from '../types'
-import { DEFAULT_EXCHANGE_RATE } from './cost-filter'
 import {
   CostHelpFormula,
   CostHelpHover,

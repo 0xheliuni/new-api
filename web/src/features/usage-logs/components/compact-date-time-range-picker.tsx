@@ -35,6 +35,8 @@ interface CompactDateTimeRangePickerProps {
   end?: Date
   onChange: (range: { start?: Date; end?: Date }) => void
   className?: string
+  /** 「本周」从周一开始（账单页用）；默认沿用 dayjs 的周日起始。 */
+  weekStartsOnMonday?: boolean
 }
 
 function toInputValue(date?: Date): string {
@@ -52,6 +54,7 @@ export function CompactDateTimeRangePicker({
   end,
   onChange,
   className,
+  weekStartsOnMonday,
 }: CompactDateTimeRangePickerProps) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
@@ -95,6 +98,9 @@ export function CompactDateTimeRangePicker({
 
   const applyPreset = (kind: 'today' | '7d' | 'week' | '30d' | 'month') => {
     const now = dayjs()
+    const weekStart = weekStartsOnMonday
+      ? now.subtract((now.day() + 6) % 7, 'day').startOf('day')
+      : now.startOf('week')
     const presets = {
       today: {
         start: now.startOf('day').toDate(),
@@ -105,8 +111,8 @@ export function CompactDateTimeRangePicker({
         end: now.endOf('day').toDate(),
       },
       week: {
-        start: now.startOf('week').toDate(),
-        end: now.endOf('week').toDate(),
+        start: weekStart.toDate(),
+        end: weekStart.add(6, 'day').endOf('day').toDate(),
       },
       '30d': {
         start: now.subtract(29, 'day').startOf('day').toDate(),
