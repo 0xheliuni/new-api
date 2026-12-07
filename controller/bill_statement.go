@@ -229,9 +229,10 @@ func QueryBillStatementAll(c *gin.Context) {
 		return
 	}
 	q := parseBillStatementQuery(c)
+	channel, _ := strconv.Atoi(c.Query("channel"))
 	agg := newBillStatementAgg()
 	truncated, err := model.GetAllLogsForExport(model.LogTypeUnknown, q.start, q.end, q.modelName, "", userId,
-		q.tokenName, 0, "", "", billQueryMaxRows, func(batch []*model.Log) error {
+		q.tokenName, channel, "", "", billQueryMaxRows, func(batch []*model.Log) error {
 			agg.addBatch(batch)
 			return nil
 		})
@@ -384,10 +385,11 @@ func billSettlementLabel(settlementType string) string {
 // QueryBillCustomers 管理员的客户汇总列表（分页）；账户金额只为当前页的客户计算。
 func QueryBillCustomers(c *gin.Context) {
 	q := parseBillStatementQuery(c)
+	channel, _ := strconv.Atoi(c.Query("channel"))
 	page, pageSize := parseBillSummaryPaging(c)
 	agg := newBillStatementAgg()
 	truncated, err := model.GetAllLogsForExport(model.LogTypeUnknown, q.start, q.end, q.modelName, "", 0,
-		q.tokenName, 0, "", "", billQueryMaxRows, func(batch []*model.Log) error {
+		q.tokenName, channel, "", "", billQueryMaxRows, func(batch []*model.Log) error {
 			agg.addBatch(batch)
 			return nil
 		})

@@ -247,3 +247,55 @@ func TestExportBillSummaryAllAddsTheAccountFigures(t *testing.T) {
 	assert.Equal(t, "2", rows[2][0])
 	assert.Equal(t, "授信", rows[2][3])
 }
+
+// 汇总账单与客户汇总都按 channel 筛选，和导出、明细账单一致；不传或传非法值按不筛选。
+// 账户金额是账户口径（起算时间到结束时间的全部消费），不随渠道筛选变化。
+func TestBillStatementHandlersFilterByChannel(t *testing.T) {
+	billingAccountTestDB(t)
+	require.NoError(t, model.SaveCustomerAccount(model.DB, &model.CustomerAccount{
+		UserId: 2, SettlementType: model.SettlementTypeCredit, CreditLimitMicroUSD: model.USDToMicroUSD(1000), StartAt: 1,
+	}))
+	for _, log := range []*model.Log{
+		{UserId: 2, Username: "customer", Type: model.LogTypeConsume, CreatedAt: 50, ChannelId: 1, ModelName: "m", Quota: int(usdQuota(10)), Other: `{"group_ratio":1}`},
+		{UserId: 2, Username: "customer", Type: model.LogTypeConsume, CreatedAt: 60, ChannelId: 2, ModelName: "m", Quota: int(usdQuota(25)), Other: `{"group_ratio":1}`},
+		{UserId: 4, Username: "other", Type: model.LogTypeConsume, CreatedAt: 50, ChannelId: 2, ModelName: "m", Quota: int(usdQuota(5)), Other: `{"group_ratio":1}`},
+	} {
+		require.NoError(t, model.LOG_DB.Create(log).Error)
+	}
+
+	c, rec := billQueryContext("/api/log/bill/statement?user_id=2&start_timestamp=1&end_timestamp=100")
+	QueryBillStatementAll(c)
+	ok, msg, statement := decodeBillingResponse[billStatementDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.Equal(t, 35.0, statement.Period.Total.AmountUSD, "without a channel both channels count")
+
+	c, rec = billQueryContext("/api/log/bill/statement?user_id=2&start_timestamp=1&end_timestamp=100&channel=2")
+	QueryBillStatementAll(c)
+	ok, msg, statement = decodeBillingResponse[billStatementDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.Equal(t, 25.0, statement.Period.Total.AmountUSD)
+	require.NotNil(t, statement.Totals)
+	assert.Equal(t, 35.0, statement.Totals.PayableUSD, "the account figure covers the whole account")
+
+	c, rec = billQueryContext("/api/log/bill/statement?user_id=2&start_timestamp=1&end_timestamp=100&channel=none")
+	QueryBillStatementAll(c)
+	ok, msg, statement = decodeBillingResponse[billStatementDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.Equal(t, 35.0, statement.Period.Total.AmountUSD, "an unparsable channel does not filter")
+
+	c, rec = billQueryContext("/api/log/bill/customers?start_timestamp=1&end_timestamp=100&p=1&page_size=20")
+	QueryBillCustomers(c)
+	ok, msg, page := decodeBillingResponse[billCustomersPageDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.Equal(t, 40.0, page.Summary.AmountUSD)
+
+	c, rec = billQueryContext("/api/log/bill/customers?start_timestamp=1&end_timestamp=100&channel=2&p=1&page_size=20")
+	QueryBillCustomers(c)
+	ok, msg, page = decodeBillingResponse[billCustomersPageDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.Equal(t, 30.0, page.Summary.AmountUSD)
+	require.Equal(t, 2, page.Total)
+	assert.Equal(t, []int{2, 4}, []int{page.Items[0].Customer.Id, page.Items[1].Customer.Id})
+	assert.Equal(t, 25.0, page.Items[0].Period.AmountUSD)
+	assert.Equal(t, 5.0, page.Items[1].Period.AmountUSD)
+}
