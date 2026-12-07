@@ -19,7 +19,9 @@ For commercial licensing, please contact support@quantumnous.com
 import { createFileRoute } from '@tanstack/react-router'
 
 import { BillExportPage } from '@/features/bill-management/components/bill-export-page'
+import { billSearchSchema } from '@/features/bill-management/lib/search'
 
 export const Route = createFileRoute('/_authenticated/bill-management/')({
+  validateSearch: billSearchSchema,
   component: BillExportPage,
 })
