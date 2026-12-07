@@ -16,23 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { fireEvent, render, screen } from '@testing-library/react'
-import { createInstance } from 'i18next'
-import { I18nextProvider, initReactI18next } from 'react-i18next'
+import { cleanup, screen } from '@testing-library/react'
+import i18next from 'i18next'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import enLocale from '@/i18n/locales/en.json'
 import frLocale from '@/i18n/locales/fr.json'
 import ruLocale from '@/i18n/locales/ru.json'
 import viLocale from '@/i18n/locales/vi.json'
-import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
 
-import type { BillSummaryResponse } from '../api'
-import { BillExportPage } from '../components/bill-export-page'
+import { ok, renderBillPage } from './bill-page-harness'
 
-const summary: BillSummaryResponse = {
+const summary = ok({
   items: [
     {
       date: '2026-12-01',
@@ -43,13 +40,27 @@ const summary: BillSummaryResponse = {
       billing_records: 1,
       request_count: 1,
       list_amount_usd: 0.5,
-      amount_usd: 0.5,
-      exchange_rate: 7.3,
-      amount_cny: 3.65,
+      amount_usd: 0.4,
+      exchange_rate: 6.8,
+      amount_cny: 2.72,
       prompt_tokens: 1200,
       completion_tokens: 345,
       cache_read_tokens: 100,
       cache_creation_tokens: 0,
+      discount_ratio: 0.8,
+      ratio_source: 'mixed',
+      bucket_end: true,
+      bucket_total: {
+        request_count: 1,
+        prompt_tokens: 1200,
+        completion_tokens: 345,
+        cache_read_tokens: 100,
+        cache_creation_tokens: 0,
+        list_amount_usd: 0.5,
+        amount_usd: 0.4,
+        amount_cny: 2.72,
+        discount_ratio: 0.8,
+      },
     },
   ],
   total: 1,
@@ -59,17 +70,21 @@ const summary: BillSummaryResponse = {
     total_billing_records: 1,
     total_request_count: 1,
     total_list_amount_usd: 0.5,
-    total_amount_usd: 0.5,
-    total_amount_cny: 3.65,
+    total_amount_usd: 0.4,
+    total_amount_cny: 2.72,
     total_prompt_tokens: 1200,
     total_completion_tokens: 345,
     total_cache_read_tokens: 100,
     total_cache_creation_tokens: 0,
   },
-}
+})
 
-afterEach(() => {
+afterEach(async () => {
+  // 先卸载再还原、清状态：挂着的页面会在登录状态清空后改用自助接口真实发请求。
+  cleanup()
+  vi.restoreAllMocks()
   useAuthStore.getState().auth.reset()
+  await i18next.changeLanguage('en')
 })
 
 it.each([
@@ -78,31 +93,22 @@ it.each([
   ['ru', ruLocale],
   ['vi', viLocale],
 ])(
-  'with the %s interface language the bill page and its query results show no Chinese text',
+  'with the %s interface language the detail bill shows no Chinese text',
   async (lng, resource) => {
-    const i18n = createInstance()
-    await i18n.use(initReactI18next).init({
+    i18next.addResourceBundle(
       lng,
-      fallbackLng: false,
-      nsSeparator: false,
-      resources: { [lng]: resource },
-      interpolation: { escapeValue: false },
-    })
-    useAuthStore.getState().auth.setUser({
-      id: 1,
-      username: 'root',
-      role: ROLE.ADMIN,
-    })
-    vi.spyOn(api, 'get').mockResolvedValue({
-      data: { success: true, data: summary },
-    })
-
-    render(
-      <I18nextProvider i18n={i18n}>
-        <BillExportPage />
-      </I18nextProvider>
+      'translation',
+      resource.translation,
+      true,
+      true
     )
-    fireEvent.click(screen.getByRole('button', { name: i18n.t('Search') }))
+    await i18next.changeLanguage(lng)
+
+    await renderBillPage({
+      role: ROLE.ADMIN,
+      path: '/bill-management/?tab=detail',
+      respond: () => summary,
+    })
     await screen.findByText('gpt-4o-mini')
 
     expect(document.body.textContent).not.toMatch(/\p{Script=Han}/u)
