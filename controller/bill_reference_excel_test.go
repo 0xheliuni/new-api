@@ -175,3 +175,35 @@ func TestFinalizeBillWorkbook_ReferenceSheetOrder(t *testing.T) {
 		t.Fatalf("active sheet = %q, want %q", got, billCoverSheetName)
 	}
 }
+
+// 单个客户且设置了账户：封面在「说明」之前多一节「账户」，说明区顺延到第 27 行。
+func TestWriteBillCoverSheetAddsTheAccountSection(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	styles, _ := newBillExcelStyles(f)
+	meta := billCoverMeta{
+		Customer: "u1", ExchangeRate: 7, Filters: []string{"模型=m"},
+		Account: &billCoverAccount{
+			SettlementType: model.SettlementTypeCredit, CreditLimitUSD: 1000, StartAt: tsOn("2026-06-01", 0),
+			Totals: &billAccountTotalsDTO{AsOf: tsOn("2026-06-30", 0), PayableUSD: 306, PaidUSD: 100, PendingUSD: 206, RemainingUSD: 794,
+				PayableCNY: 2142, PaidCNY: 700, PendingCNY: 1442, RemainingCNY: 5558},
+		},
+	}
+	if err := writeBillCoverSheet(f, styles, meta, billRefRow{}); err != nil {
+		t.Fatal(err)
+	}
+	get := func(cell string) string {
+		v, _ := f.GetCellValue(billCoverSheetName, cell)
+		return v
+	}
+	want := map[string]string{
+		"A19": "账户", "B20": "授信", "D20": "1000.000000", "F20": "2026-06-01 00:00:00", "B21": "2026-06-30 00:00:00",
+		"B22": "306.000000", "D22": "100.000000", "B23": "206.000000", "D23": "794.000000", "D25": "5558.000000",
+		"A27": "说明", "A28": "筛选：模型=m",
+	}
+	for cell, value := range want {
+		if got := get(cell); got != value {
+			t.Errorf("%s = %q, want %q", cell, got, value)
+		}
+	}
+}

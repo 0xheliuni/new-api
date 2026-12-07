@@ -36,11 +36,21 @@ type billCoverMeta struct {
 	Filters      []string
 	Truncated    bool
 	MaxRows      int
+	// Account 单个客户且设置了客户账户时，封面多一节「账户」。
+	Account *billCoverAccount
+}
+
+// billCoverAccount 封面「账户」一节：结算方式、授信额度、起算时间与截至结束时间的账户金额。
+type billCoverAccount struct {
+	SettlementType string
+	CreditLimitUSD float64
+	StartAt        int64
+	Totals         *billAccountTotalsDTO
 }
 
 // writeBillCoverSheet 输出参考账单版式的封面：结算信息、用量与计数、金额口径
 // 与合计、筛选/截断说明。固定行号便于测试与阅读（A1 标题，4-6 结算，8-12 用量，
-// 14-17 金额，19 起说明）。
+// 14-17 金额，19 起说明；有账户时 19-25 为账户，27 起说明）。
 func writeBillCoverSheet(f *excelize.File, styles billExcelStyles, meta billCoverMeta, tot billRefRow) error {
 	if _, err := f.NewSheet(billCoverSheetName); err != nil {
 		return err
@@ -118,8 +128,42 @@ func writeBillCoverSheet(f *excelize.File, styles billExcelStyles, meta billCove
 	set("C17", "账单金额(人民币)")
 	setMoney("D17", usd*meta.ExchangeRate)
 
-	set("A19", "说明")
-	rowIdx := 20
+	headerCells := []string{"A1", "A3", "A8", "A14"}
+	notesRow := 19
+	if account := meta.Account; account != nil {
+		set("A19", "账户")
+		set("A20", "结算方式")
+		set("B20", billSettlementLabel(account.SettlementType))
+		set("C20", "授信额度(美元)")
+		setMoney("D20", account.CreditLimitUSD)
+		set("E20", "起算时间")
+		set("F20", billRefTs(account.StartAt))
+		set("A21", "截至")
+		set("B21", billRefTs(account.Totals.AsOf))
+		set("A22", "累计应付(美元)")
+		setMoney("B22", account.Totals.PayableUSD)
+		set("C22", "已付(美元)")
+		setMoney("D22", account.Totals.PaidUSD)
+		set("A23", "待付(美元)")
+		setMoney("B23", account.Totals.PendingUSD)
+		set("C23", "剩余(美元)")
+		setMoney("D23", account.Totals.RemainingUSD)
+		set("A24", "累计应付(人民币)")
+		setMoney("B24", account.Totals.PayableCNY)
+		set("C24", "已付(人民币)")
+		setMoney("D24", account.Totals.PaidCNY)
+		set("A25", "待付(人民币)")
+		setMoney("B25", account.Totals.PendingCNY)
+		set("C25", "剩余(人民币)")
+		setMoney("D25", account.Totals.RemainingCNY)
+		headerCells = append(headerCells, "A19")
+		notesRow = 27
+	}
+
+	notesCell := fmt.Sprintf("A%d", notesRow)
+	set(notesCell, "说明")
+	headerCells = append(headerCells, notesCell)
+	rowIdx := notesRow + 1
 	for _, filter := range meta.Filters {
 		set(fmt.Sprintf("A%d", rowIdx), "筛选："+filter)
 		rowIdx++
@@ -127,7 +171,7 @@ func writeBillCoverSheet(f *excelize.File, styles billExcelStyles, meta billCove
 	if meta.Truncated {
 		set(fmt.Sprintf("A%d", rowIdx), fmt.Sprintf("数据已按上限 %d 行截断，金额仅覆盖已导出行", meta.MaxRows))
 	}
-	for _, cell := range []string{"A1", "A3", "A8", "A14", "A19"} {
+	for _, cell := range headerCells {
 		_ = f.SetCellStyle(billCoverSheetName, cell, cell, styles.header)
 	}
 	return nil

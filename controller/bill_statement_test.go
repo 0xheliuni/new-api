@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/xuri/excelize/v2"
 )
 
 func usdQuota(usd float64) int64 {
@@ -205,4 +206,44 @@ func TestQueryBillCustomersListsConsumersAndAccountHolders(t *testing.T) {
 	require.True(t, ok, msg)
 	assert.True(t, page.Truncated)
 	assert.Contains(t, rec.Body.String(), `"truncated":true`)
+}
+
+// 导出一个客户：封面带账户金额，没有客户汇总表；导出全部客户：附客户汇总表，封面第一。
+func TestExportBillSummaryAllAddsTheAccountFigures(t *testing.T) {
+	billingAccountTestDB(t)
+	require.NoError(t, model.SaveCustomerAccount(model.DB, &model.CustomerAccount{UserId: 2, SettlementType: model.SettlementTypeCredit, CreditLimitMicroUSD: model.USDToMicroUSD(100), StartAt: 1}))
+	require.NoError(t, model.CreateCustomerPayment(model.DB, &model.CustomerPayment{UserId: 2, AmountMicroUSD: model.USDToMicroUSD(4), PaidAt: 20, UpdatedBy: 1}))
+	for _, log := range []*model.Log{
+		{UserId: 2, Username: "customer", Type: model.LogTypeConsume, CreatedAt: 50, ModelName: "m", Quota: int(usdQuota(10)), Other: `{"group_ratio":1}`},
+		{UserId: 4, Username: "other", Type: model.LogTypeConsume, CreatedAt: 50, ModelName: "m", Quota: int(usdQuota(30)), Other: `{"group_ratio":1}`},
+	} {
+		require.NoError(t, model.LOG_DB.Create(log).Error)
+	}
+
+	c, rec := billQueryContext("/api/log/bill/export?user_id=2&start_timestamp=1&end_timestamp=100&exchange_rate=7")
+	ExportBillSummaryAll(c)
+	f, err := excelize.OpenReader(rec.Body)
+	require.NoError(t, err, rec.Body.String())
+	sheets := f.GetSheetList()
+	assert.Equal(t, billCoverSheetName, sheets[0])
+	assert.NotContains(t, sheets, billCustomersSheetName)
+	customer, _ := f.GetCellValue(billCoverSheetName, "B4")
+	assert.Equal(t, "customer", customer)
+	pending, _ := f.GetCellValue(billCoverSheetName, "B23")
+	assert.Equal(t, "6.000000", pending) // 10 − 4
+
+	c, rec = billQueryContext("/api/log/bill/export?start_timestamp=1&end_timestamp=100&exchange_rate=7")
+	ExportBillSummaryAll(c)
+	f, err = excelize.OpenReader(rec.Body)
+	require.NoError(t, err, rec.Body.String())
+	sheets = f.GetSheetList()
+	require.GreaterOrEqual(t, len(sheets), 2)
+	assert.Equal(t, []string{billCoverSheetName, billCustomersSheetName}, sheets[:2])
+	rows, err := f.GetRows(billCustomersSheetName)
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+	assert.Equal(t, "4", rows[1][0])
+	assert.Equal(t, "未设置", rows[1][3])
+	assert.Equal(t, "2", rows[2][0])
+	assert.Equal(t, "授信", rows[2][3])
 }

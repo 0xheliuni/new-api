@@ -34,12 +34,18 @@ type billExportParams struct {
 	// coverCustomer 封面「客户」：admin 导出 = username 筛选值（空则"全部用户"），
 	// self 导出 = 当前登录用户名（p.username 会被清空，故单独携带）。
 	coverCustomer string
+	// userId 管理员按客户筛选（logs.user_id）；accountUserId 封面「账户」一节的客户，0 为不写。
+	userId        int
+	accountUserId int
+	// withCustomers 管理员导出全部客户时附「客户汇总」表。
+	withCustomers bool
 }
 
 func parseBillExportParams(c *gin.Context) billExportParams {
 	start, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	end, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
 	channel, _ := strconv.Atoi(c.Query("channel"))
+	userId, _ := strconv.Atoi(c.Query("user_id"))
 	rate := operation_setting.USDExchangeRate
 	if raw := strings.TrimSpace(c.Query("exchange_rate")); raw != "" {
 		if v, err := strconv.ParseFloat(raw, 64); err == nil && v > 0 {
@@ -51,6 +57,7 @@ func parseBillExportParams(c *gin.Context) billExportParams {
 		endTimestamp:   end,
 		username:       c.Query("username"),
 		channel:        channel,
+		userId:         userId,
 		tokenName:      c.Query("token_name"),
 		modelName:      c.Query("model_name"),
 		group:          c.Query("group"),
@@ -74,6 +81,10 @@ func runBillExport(c *gin.Context, p billExportParams,
 	agg.granularity = p.granularity
 	agg.mergeChannel = p.mergeChannel
 	ref := newBillRefAgg()
+	var statement *billStatementAgg
+	if p.withCustomers {
+		statement = newBillStatementAgg()
+	}
 	var detail *billDetailWriter
 	if p.withDetail {
 		var err error
@@ -88,6 +99,9 @@ func runBillExport(c *gin.Context, p billExportParams,
 	truncated, err := streamFn(maxRows, func(batch []*model.Log) error {
 		agg.addBatch(batch)
 		ref.addBatch(batch)
+		if statement != nil {
+			statement.addBatch(batch)
+		}
 		if detail != nil {
 			return detail.addBatch(batch)
 		}
@@ -112,7 +126,11 @@ func runBillExport(c *gin.Context, p billExportParams,
 		common.ApiError(c, err)
 		return
 	}
-	if err := writeBillCoverSheet(f, styles, billCoverMeta{
+	asOf := p.endTimestamp
+	if asOf <= 0 {
+		asOf = common.GetTimestamp()
+	}
+	meta := billCoverMeta{
 		Customer:     p.coverCustomer,
 		StartTs:      p.startTimestamp,
 		EndTs:        p.endTimestamp,
@@ -120,9 +138,46 @@ func runBillExport(c *gin.Context, p billExportParams,
 		Filters:      billFilterEcho(p),
 		Truncated:    truncated,
 		MaxRows:      maxRows,
-	}, ref.totals()); err != nil {
+	}
+	if p.accountUserId > 0 {
+		account, err := model.GetCustomerAccount(p.accountUserId)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if account != nil {
+			totals, err := billAccountTotals(account, asOf, p.exchangeRate)
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			meta.Account = &billCoverAccount{
+				SettlementType: account.SettlementType,
+				CreditLimitUSD: model.MicroUSDToUSD(account.CreditLimitMicroUSD),
+				StartAt:        account.StartAt,
+				Totals:         totals,
+			}
+		}
+	}
+	if err := writeBillCoverSheet(f, styles, meta, ref.totals()); err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if statement != nil {
+		accounts, err := loadCustomerAccounts()
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		rows := billCustomerRows(statement, accounts, p.exchangeRate)
+		if err := fillBillCustomerAccounts(rows, accounts, asOf, p.exchangeRate); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if err := writeBillCustomersSheet(f, styles, rows); err != nil {
+			common.ApiError(c, err)
+			return
+		}
 	}
 	if err := writeBillReferenceSheets(f, styles, ref, !p.external, p.exchangeRate); err != nil {
 		common.ApiError(c, err)
@@ -145,13 +200,25 @@ func runBillExport(c *gin.Context, p billExportParams,
 	}
 }
 
-// ExportBillSummaryAll 管理员：可按 username / channel 查任意用户。
+// ExportBillSummaryAll 管理员：按 user_id（或旧的 username）/ channel 导出；选了客户时封面带账户，
+// 导出全部客户时附「客户汇总」表。
 func ExportBillSummaryAll(c *gin.Context) {
 	p := parseBillExportParams(c)
 	p.coverCustomer = p.username
+	if p.userId > 0 {
+		names, err := model.GetCustomerNames([]int{p.userId})
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		p.coverCustomer = names[p.userId].Username
+		p.accountUserId = p.userId
+	} else {
+		p.withCustomers = p.username == ""
+	}
 	runBillExport(c, p, func(maxRows int, consume func([]*model.Log) error) (bool, error) {
 		return model.GetAllLogsForExport(model.LogTypeUnknown, p.startTimestamp, p.endTimestamp,
-			p.modelName, p.username, 0, p.tokenName, p.channel, p.group, "", maxRows, consume)
+			p.modelName, p.username, p.userId, p.tokenName, p.channel, p.group, "", maxRows, consume)
 	})
 }
 
@@ -166,6 +233,8 @@ func ExportBillSummarySelf(c *gin.Context) {
 	p.username = ""
 	p.channel = 0
 	p.mergeChannel = true
+	p.userId = 0
+	p.accountUserId = userId
 	p.coverCustomer = c.GetString("username")
 	runBillExport(c, p, func(maxRows int, consume func([]*model.Log) error) (bool, error) {
 		return model.GetUserLogsForExport(userId, model.LogTypeUnknown, p.startTimestamp, p.endTimestamp,
@@ -176,6 +245,9 @@ func ExportBillSummarySelf(c *gin.Context) {
 // billFilterEcho 把非空筛选条件渲染为封面说明行。
 func billFilterEcho(p billExportParams) []string {
 	var out []string
+	if p.userId != 0 {
+		out = append(out, fmt.Sprintf("客户ID=%d", p.userId))
+	}
 	if p.username != "" {
 		out = append(out, "用户名="+p.username)
 	}
@@ -194,16 +266,15 @@ func billFilterEcho(p billExportParams) []string {
 	return out
 }
 
-// finalizeBillWorkbook removes the default Sheet1, moves the summary sheets
-// (账单汇总, 账单明细*, 按模型汇总*) in front of the daily detail sheets — they
-// are created after the streamed detail sheets, but must appear first in the
-// tab order — and activates the cover (falling back to the first summary when
-// no cover was written, e.g. legacy tests).
+// finalizeBillWorkbook removes the default Sheet1 and puts the summary sheets
+// (账单汇总, 客户汇总, 账单明细*, 按模型汇总*) in front of the daily detail sheets in
+// that order, whatever order they were created in, then activates the cover
+// (falling back to 账单明细 when no cover was written, e.g. legacy tests).
 func finalizeBillWorkbook(f *excelize.File) {
 	if err := f.DeleteSheet("Sheet1"); err != nil {
 		common.SysLog("bill export: delete default sheet: " + err.Error())
 	}
-	orderedPrefixes := []string{billCoverSheetName, billDailySheetPrefix, billByModelSheetPrefix}
+	orderedPrefixes := []string{billCoverSheetName, billCustomersSheetName, billDailySheetPrefix, billByModelSheetPrefix}
 	rank := func(name string) int {
 		for idx, prefix := range orderedPrefixes {
 			if strings.HasPrefix(name, prefix) {
@@ -212,24 +283,26 @@ func finalizeBillWorkbook(f *excelize.File) {
 		}
 		return len(orderedPrefixes)
 	}
-	var summaries []string
-	firstOther := ""
+	var summaries, others []string
 	for _, name := range f.GetSheetList() {
 		if rank(name) < len(orderedPrefixes) {
 			summaries = append(summaries, name)
-		} else if firstOther == "" {
-			firstOther = name
+		} else {
+			others = append(others, name)
 		}
 	}
 	// 同前缀内保持创建顺序（(2)(3)… 分片），前缀间按 orderedPrefixes 排列。
 	sort.SliceStable(summaries, func(i, j int) bool {
 		return rank(summaries[i]) < rank(summaries[j])
 	})
-	if firstOther != "" {
-		for _, name := range summaries {
-			if err := f.MoveSheet(name, firstOther); err != nil {
-				common.SysLog("bill export: move sheet " + name + ": " + err.Error())
-			}
+	// 逐个放到目标位置：MoveSheet 把 source 移到 target 之前，前 i 个位置已排好。
+	for i, name := range append(summaries, others...) {
+		current := f.GetSheetList()
+		if current[i] == name {
+			continue
+		}
+		if err := f.MoveSheet(name, current[i]); err != nil {
+			common.SysLog("bill export: move sheet " + name + ": " + err.Error())
 		}
 	}
 	if idx, err := f.GetSheetIndex(billCoverSheetName); err == nil && idx >= 0 {

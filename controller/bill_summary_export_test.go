@@ -3,6 +3,7 @@ package controller
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/model"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -67,5 +68,45 @@ func TestFinalizeBillWorkbook_NoDetailSheets(t *testing.T) {
 	activeName := f.GetSheetName(f.GetActiveSheetIndex())
 	if activeName != billDailySheetPrefix {
 		t.Fatalf("active sheet = %q, want %q", activeName, billDailySheetPrefix)
+	}
+}
+
+// 不带逐日明细时封面也必须是第一个工作表：封面在账单明细之后才创建。
+func TestFinalizeBillWorkbookPutsTheCoverFirstWithoutDetailSheets(t *testing.T) {
+	f := excelize.NewFile()
+	defer f.Close()
+	agg := newBillSummaryAgg()
+	ref := newBillRefAgg()
+	logs := []*model.Log{{Type: model.LogTypeConsume, CreatedAt: tsOn("2026-06-01", 10), Username: "u1", ModelName: "m", Quota: 100}}
+	agg.addBatch(logs)
+	ref.addBatch(logs)
+	if err := writeBillSummarySheets(f, agg, 7); err != nil {
+		t.Fatal(err)
+	}
+	styles, _ := newBillExcelStyles(f)
+	if err := writeBillCoverSheet(f, styles, billCoverMeta{ExchangeRate: 7}, ref.totals()); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBillCustomersSheet(f, styles, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBillReferenceSheets(f, styles, ref, true, 7); err != nil {
+		t.Fatal(err)
+	}
+
+	finalizeBillWorkbook(f)
+
+	want := []string{billCoverSheetName, billCustomersSheetName, billDailySheetPrefix, billByModelSheetPrefix}
+	list := f.GetSheetList()
+	if len(list) != len(want) {
+		t.Fatalf("sheet list = %v, want %v", list, want)
+	}
+	for i := range want {
+		if list[i] != want[i] {
+			t.Fatalf("sheet[%d] = %q, want %q (full %v)", i, list[i], want[i], list)
+		}
+	}
+	if got := f.GetSheetName(f.GetActiveSheetIndex()); got != billCoverSheetName {
+		t.Fatalf("active sheet = %q", got)
 	}
 }

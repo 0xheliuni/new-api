@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 
 	"github.com/gin-gonic/gin"
+	"github.com/xuri/excelize/v2"
 )
 
 // billQueryMaxRows 一次对账扫描最多读多少行日志；超过时响应里的 truncated 为 true，
@@ -419,4 +420,43 @@ func QueryBillCustomers(c *gin.Context) {
 		Summary:   newBillStatementLine("", summary, q.rate),
 		Truncated: truncated,
 	})
+}
+
+// billCustomersSheetName 管理员导出全部客户时附的客户汇总表，列与页面的客户汇总一致。
+const billCustomersSheetName = "客户汇总"
+
+func writeBillCustomersSheet(f *excelize.File, styles billExcelStyles, rows []billCustomerRowDTO) error {
+	money := func(v float64) excelize.Cell {
+		return excelize.Cell{Value: roundTo6(v), StyleID: styles.money}
+	}
+	layout := billSheetLayout{
+		prefix: billCustomersSheetName,
+		headers: []string{
+			"客户ID", "用户名", "显示名", "结算方式", "授信额度(美元)",
+			"本期刊例金额(美元)", "本期折扣", "本期应付(美元)", "本期应付(人民币)",
+			"已付(美元)", "待付(美元)", "剩余(美元)",
+		},
+		widths: []float64{10, 16, 16, 10, 16, 18, 10, 16, 18, 14, 14, 14},
+	}
+	out := make([][]any, 0, len(rows))
+	for _, row := range rows {
+		// 未设置账户的客户，账户相关的列留空。
+		var discount, credit, paid, pending, remaining any
+		if row.Period.DiscountRatio != nil {
+			discount = *row.Period.DiscountRatio
+		}
+		if row.Totals != nil {
+			credit = money(row.CreditLimitUSD)
+			paid = money(row.Totals.PaidUSD)
+			pending = money(row.Totals.PendingUSD)
+			remaining = money(row.Totals.RemainingUSD)
+		}
+		out = append(out, []any{
+			row.Customer.Id, row.Customer.Username, row.Customer.DisplayName,
+			billSettlementLabel(row.SettlementType), credit,
+			money(row.Period.ListAmountUSD), discount, money(row.Period.AmountUSD), money(row.Period.AmountCNY),
+			paid, pending, remaining,
+		})
+	}
+	return writeBillRowsSheet(f, layout, styles, out)
 }
