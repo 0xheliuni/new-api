@@ -296,3 +296,49 @@ func TestBillSummarySelfRoutesHideTheChannel(t *testing.T) {
 	assert.NotContains(t, rows[0], "渠道ID")
 	assert.Contains(t, rows[0], "令牌名称")
 }
+
+// 扫描到行数上限时账单要告诉调用方合计不完整：管理员和客户本人的汇总都带 truncated。
+func TestBillSummaryReportsATruncatedScan(t *testing.T) {
+	costIntegrationDB(t)
+	prevExportEnabled := common.LogExportEnabled
+	common.LogExportEnabled = true
+	t.Cleanup(func() { common.LogExportEnabled = prevExportEnabled })
+	for i := range 3 {
+		require.NoError(t, model.LOG_DB.Create(&model.Log{
+			UserId: 2, Username: "alice", Type: model.LogTypeConsume, CreatedAt: tsOn("2026-06-01", 10) + int64(i)*60,
+			ChannelId: 1, TokenName: "tk", ModelName: "m", Quota: 100, Other: `{"group_ratio":1}`,
+		}).Error)
+	}
+
+	prevMaxRows := billQueryMaxRows
+	t.Cleanup(func() { billQueryMaxRows = prevMaxRows })
+	billQueryMaxRows = 2
+
+	c, rec := billQueryContext("/api/log/bill/summary?user_id=2")
+	QueryBillSummaryAll(c)
+	ok, msg, page := decodeBillingResponse[billSummaryPageDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.True(t, page.Truncated)
+
+	c, rec = billQueryContext("/api/log/self/bill/summary")
+	c.Set("id", 2)
+	QueryBillSummarySelf(c)
+	ok, msg, page = decodeBillingResponse[billSummaryPageDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.True(t, page.Truncated)
+
+	billQueryMaxRows = prevMaxRows
+	c, rec = billQueryContext("/api/log/bill/summary?user_id=2")
+	QueryBillSummaryAll(c)
+	ok, msg, page = decodeBillingResponse[billSummaryPageDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.False(t, page.Truncated)
+
+	c, rec = billQueryContext("/api/log/self/bill/summary")
+	c.Set("id", 2)
+	QueryBillSummarySelf(c)
+	ok, msg, page = decodeBillingResponse[billSummaryPageDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.False(t, page.Truncated)
+	assert.Contains(t, rec.Body.String(), `"truncated":false`, "truncated is always output")
+}

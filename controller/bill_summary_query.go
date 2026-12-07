@@ -88,6 +88,8 @@ type billSummaryPageDTO struct {
 	Page     int                  `json:"page"`
 	PageSize int                  `json:"page_size"`
 	Summary  billSummaryTotalsDTO `json:"summary"`
+	// Truncated 为 true 表示扫描到了行数上限，本期合计不完整。
+	Truncated bool `json:"truncated"`
 }
 
 // buildBillSummaryPage converts an aggregation into one page of items plus
@@ -218,10 +220,9 @@ func QueryBillSummaryAll(c *gin.Context) {
 	agg := newBillSummaryAgg()
 	agg.granularity = normalizeBillGranularity(c.Query("granularity"))
 	agg.external = c.Query("bill_mode") == "external"
-	maxRows := model.LogExportMaxRows("xlsx")
-	_, err := model.GetAllLogsForExport(model.LogTypeUnknown, start, end,
+	truncated, err := model.GetAllLogsForExport(model.LogTypeUnknown, start, end,
 		c.Query("model_name"), c.Query("username"), userId, c.Query("token_name"),
-		channel, c.Query("group"), "", maxRows, func(batch []*model.Log) error {
+		channel, c.Query("group"), "", billQueryMaxRows, func(batch []*model.Log) error {
 			agg.addBatch(batch)
 			return nil
 		})
@@ -229,7 +230,9 @@ func QueryBillSummaryAll(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	common.ApiSuccess(c, buildBillSummaryPage(agg, rate, page, pageSize))
+	summary := buildBillSummaryPage(agg, rate, page, pageSize)
+	summary.Truncated = truncated
+	common.ApiSuccess(c, summary)
 }
 
 // QueryBillSummarySelf — normal user, locked to self; ignores username/channel.
@@ -248,9 +251,8 @@ func QueryBillSummarySelf(c *gin.Context) {
 	agg.granularity = normalizeBillGranularity(c.Query("granularity"))
 	agg.external = c.Query("bill_mode") == "external"
 	agg.mergeChannel = true
-	maxRows := model.LogExportMaxRows("xlsx")
-	_, err := model.GetUserLogsForExport(userId, model.LogTypeUnknown, start, end,
-		c.Query("model_name"), c.Query("token_name"), c.Query("group"), "", maxRows,
+	truncated, err := model.GetUserLogsForExport(userId, model.LogTypeUnknown, start, end,
+		c.Query("model_name"), c.Query("token_name"), c.Query("group"), "", billQueryMaxRows,
 		func(batch []*model.Log) error {
 			agg.addBatch(batch)
 			return nil
@@ -259,5 +261,7 @@ func QueryBillSummarySelf(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	common.ApiSuccess(c, buildBillSummaryPage(agg, rate, page, pageSize))
+	summary := buildBillSummaryPage(agg, rate, page, pageSize)
+	summary.Truncated = truncated
+	common.ApiSuccess(c, summary)
 }
