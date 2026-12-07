@@ -11,6 +11,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// billQueryMaxRows 一次对账扫描最多读多少行日志；超过时响应里的 truncated 为 true，
+// 金额不完整。测试把它调小来覆盖这个标记，生产沿用导出的行数上限。
+var billQueryMaxRows = model.LogExportMaxRows("xlsx")
+
 // billStatementKey 汇总账单按「客户 × 模型」汇总本期日志。
 type billStatementKey struct {
 	UserId    int
@@ -140,6 +144,7 @@ type billStatementPeriodDTO struct {
 }
 
 // billStatementDTO 一个客户的汇总账单；未设置账户时 account 与 totals 为 null。
+// truncated 为 true 时扫描到行数上限就停了，本期金额与账户金额可能不完整。
 type billStatementDTO struct {
 	Customer     model.CustomerName     `json:"customer"`
 	Account      *customerAccountDTO    `json:"account"`
@@ -147,6 +152,7 @@ type billStatementDTO struct {
 	Period       billStatementPeriodDTO `json:"period"`
 	Payments     []customerPaymentDTO   `json:"payments"`
 	ExchangeRate float64                `json:"exchange_rate"`
+	Truncated    bool                   `json:"truncated"`
 }
 
 // billStatementQuery 汇总账单的查询条件；结束时间缺省为当前时间，账户金额截至结束时间。
@@ -223,8 +229,8 @@ func QueryBillStatementAll(c *gin.Context) {
 	}
 	q := parseBillStatementQuery(c)
 	agg := newBillStatementAgg()
-	_, err := model.GetAllLogsForExport(model.LogTypeUnknown, q.start, q.end, q.modelName, "", userId,
-		q.tokenName, 0, "", "", model.LogExportMaxRows("xlsx"), func(batch []*model.Log) error {
+	truncated, err := model.GetAllLogsForExport(model.LogTypeUnknown, q.start, q.end, q.modelName, "", userId,
+		q.tokenName, 0, "", "", billQueryMaxRows, func(batch []*model.Log) error {
 			agg.addBatch(batch)
 			return nil
 		})
@@ -237,6 +243,7 @@ func QueryBillStatementAll(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	statement.Truncated = truncated
 	common.ApiSuccess(c, statement)
 }
 
@@ -249,8 +256,8 @@ func QueryBillStatementSelf(c *gin.Context) {
 	userId := c.GetInt("id")
 	q := parseBillStatementQuery(c)
 	agg := newBillStatementAgg()
-	_, err := model.GetUserLogsForExport(userId, model.LogTypeUnknown, q.start, q.end, q.modelName,
-		q.tokenName, "", "", model.LogExportMaxRows("xlsx"), func(batch []*model.Log) error {
+	truncated, err := model.GetUserLogsForExport(userId, model.LogTypeUnknown, q.start, q.end, q.modelName,
+		q.tokenName, "", "", billQueryMaxRows, func(batch []*model.Log) error {
 			agg.addBatch(batch)
 			return nil
 		})
@@ -263,6 +270,7 @@ func QueryBillStatementSelf(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	statement.Truncated = truncated
 	common.ApiSuccess(c, statement)
 }
 
@@ -281,6 +289,8 @@ type billCustomersPageDTO struct {
 	Page     int                  `json:"page"`
 	PageSize int                  `json:"page_size"`
 	Summary  billStatementLineDTO `json:"summary"`
+	// truncated 为 true 时扫描到行数上限就停了，本期金额和客户集合可能不完整。
+	Truncated bool `json:"truncated"`
 }
 
 // loadCustomerAccounts 全部客户账户，按 user_id 索引。
@@ -375,8 +385,8 @@ func QueryBillCustomers(c *gin.Context) {
 	q := parseBillStatementQuery(c)
 	page, pageSize := parseBillSummaryPaging(c)
 	agg := newBillStatementAgg()
-	_, err := model.GetAllLogsForExport(model.LogTypeUnknown, q.start, q.end, q.modelName, "", 0,
-		q.tokenName, 0, "", "", model.LogExportMaxRows("xlsx"), func(batch []*model.Log) error {
+	truncated, err := model.GetAllLogsForExport(model.LogTypeUnknown, q.start, q.end, q.modelName, "", 0,
+		q.tokenName, 0, "", "", billQueryMaxRows, func(batch []*model.Log) error {
 			agg.addBatch(batch)
 			return nil
 		})
@@ -402,10 +412,11 @@ func QueryBillCustomers(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, billCustomersPageDTO{
-		Items:    items,
-		Total:    len(rows),
-		Page:     page,
-		PageSize: pageSize,
-		Summary:  newBillStatementLine("", summary, q.rate),
+		Items:     items,
+		Total:     len(rows),
+		Page:      page,
+		PageSize:  pageSize,
+		Summary:   newBillStatementLine("", summary, q.rate),
+		Truncated: truncated,
 	})
 }

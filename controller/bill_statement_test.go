@@ -95,6 +95,8 @@ func TestQueryBillStatementAllComputesTheAccountAsOfTheEndTime(t *testing.T) {
 	QueryBillStatementAll(c)
 	ok, msg, statement := decodeBillingResponse[billStatementDTO](t, rec)
 	require.True(t, ok, msg)
+	assert.False(t, statement.Truncated)
+	assert.Contains(t, rec.Body.String(), `"truncated":false`, "the flag is always present")
 
 	assert.Equal(t, "customer", statement.Customer.Username)
 	require.NotNil(t, statement.Account)
@@ -120,6 +122,17 @@ func TestQueryBillStatementAllComputesTheAccountAsOfTheEndTime(t *testing.T) {
 	require.Len(t, statement.Payments, 2)
 	assert.Equal(t, "on the end day", statement.Payments[0].Note)
 	assert.Equal(t, "operator", statement.Payments[0].Operator)
+
+	// 扫描到行数上限就停：本期该客户有 3 条日志，上限设为 2 时必须告诉调用方金额不完整。
+	prevMaxRows := billQueryMaxRows
+	billQueryMaxRows = 2
+	t.Cleanup(func() { billQueryMaxRows = prevMaxRows })
+	c, rec = billQueryContext("/api/log/bill/statement?user_id=2&start_timestamp=1700100000&end_timestamp=1700200000")
+	QueryBillStatementAll(c)
+	ok, msg, statement = decodeBillingResponse[billStatementDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.True(t, statement.Truncated)
+	assert.Contains(t, rec.Body.String(), `"truncated":true`)
 }
 
 // 客户本人的汇总账单：收款只给日期和金额；导出功能关闭时拒绝。
@@ -164,6 +177,7 @@ func TestQueryBillCustomersListsConsumersAndAccountHolders(t *testing.T) {
 	ok, msg, page := decodeBillingResponse[billCustomersPageDTO](t, rec)
 	require.True(t, ok, msg)
 	require.Equal(t, 3, page.Total)
+	assert.False(t, page.Truncated)
 	ids := []int{page.Items[0].Customer.Id, page.Items[1].Customer.Id, page.Items[2].Customer.Id}
 	assert.Equal(t, []int{4, 2, 3}, ids)
 	assert.Nil(t, page.Items[0].Totals, "a user without an account has no account figures")
@@ -180,4 +194,15 @@ func TestQueryBillCustomersListsConsumersAndAccountHolders(t *testing.T) {
 	require.Len(t, page.Items, 1)
 	assert.Equal(t, 2, page.Items[0].Customer.Id)
 	assert.Equal(t, "customer", page.Items[0].Customer.DisplayName)
+
+	// 扫描到行数上限就停：本期有 2 条日志，上限设为 1 时必须告诉调用方合计不完整。
+	prevMaxRows := billQueryMaxRows
+	billQueryMaxRows = 1
+	t.Cleanup(func() { billQueryMaxRows = prevMaxRows })
+	c, rec = billQueryContext("/api/log/bill/customers?start_timestamp=1&end_timestamp=100")
+	QueryBillCustomers(c)
+	ok, msg, page = decodeBillingResponse[billCustomersPageDTO](t, rec)
+	require.True(t, ok, msg)
+	assert.True(t, page.Truncated)
+	assert.Contains(t, rec.Body.String(), `"truncated":true`)
 }
