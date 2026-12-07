@@ -128,6 +128,12 @@ export interface UserFormData {
   group?: string // Only used when updating user
   remark?: string // Only used when updating user
   admin_permissions?: AdminPermissionMatrix
+  /** 只在创建时发送：客户账户的结算方式；预付金额保存为第一笔收款。 */
+  billing_account?: {
+    settlement_type: 'credit' | 'prepaid'
+    credit_limit?: number
+    prepaid_amount?: number
+  }
 }
 
 export type ManageUserAction =

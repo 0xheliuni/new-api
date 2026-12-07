@@ -44,6 +44,10 @@ export const userFormSchema = z.object({
   admin_permissions: z
     .record(z.string(), z.record(z.string(), z.boolean()))
     .optional(),
+  // 创建用户时的客户账户（只用于账单）：none 为不设置。
+  settlement_type: z.enum(['none', 'credit', 'prepaid']).optional(),
+  credit_limit: z.string().optional(),
+  prepaid_amount: z.string().optional(),
 })
 
 export type UserFormValues = z.infer<typeof userFormSchema>
@@ -62,6 +66,9 @@ export const USER_FORM_DEFAULT_VALUES: UserFormValues = {
   remark: '',
   // Filled against the backend catalog at render time; see UsersMutateDrawer.
   admin_permissions: {},
+  settlement_type: 'none',
+  credit_limit: '',
+  prepaid_amount: '',
 }
 
 // ============================================================================
@@ -97,6 +104,17 @@ export function transformFormDataToPayload(
   // For create: only send required fields
   if (userId === undefined) {
     payload.role = role
+    if (data.settlement_type === 'credit') {
+      payload.billing_account = {
+        settlement_type: 'credit',
+        credit_limit: Number(data.credit_limit),
+      }
+    } else if (data.settlement_type === 'prepaid') {
+      payload.billing_account = {
+        settlement_type: 'prepaid',
+        prepaid_amount: Number(data.prepaid_amount),
+      }
+    }
   } else {
     // For update: quota is adjusted atomically via /api/user/manage, not sent here
     payload.group = data.group
@@ -122,5 +140,8 @@ export function transformUserToFormDefaults(user: User): UserFormValues {
     group: user.group || DEFAULT_GROUP,
     remark: user.remark || '',
     admin_permissions: user.admin_permissions ?? {},
+    settlement_type: 'none',
+    credit_limit: '',
+    prepaid_amount: '',
   }
 }

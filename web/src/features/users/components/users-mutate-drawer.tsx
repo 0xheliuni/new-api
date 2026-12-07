@@ -63,6 +63,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
+import { isValidCustomerAmount } from '@/features/bill-management/lib/account'
 import {
   ADMIN_PERMISSION_ACTIONS,
   ADMIN_PERMISSION_RESOURCES,
@@ -167,8 +168,15 @@ export function UsersMutateDrawer({
 
   const currentQuotaRaw = form.watch('quota_dollars') || 0
   const selectedRole = form.watch('role')
+  const settlementType = form.watch('settlement_type')
   const canEditAdminPermissions = currentUser?.role === ROLE.SUPER_ADMIN
   const targetIsAdmin = (selectedRole ?? currentRow?.role ?? 0) >= ROLE.ADMIN
+
+  const settlementItems = [
+    { value: 'none', label: t('Not set') },
+    { value: 'credit', label: t('Credit') },
+    { value: 'prepaid', label: t('Prepaid') },
+  ]
 
   const onSubmit = async (data: UserFormValues) => {
     if (!isUpdate || data.password) {
@@ -179,6 +187,33 @@ export function UsersMutateDrawer({
         })
         return
       }
+    }
+
+    if (
+      !isUpdate &&
+      data.settlement_type === 'credit' &&
+      !isValidCustomerAmount(Number(data.credit_limit))
+    ) {
+      form.setError('credit_limit', {
+        type: 'manual',
+        message: t(
+          'Credit limit must be greater than 0 and at most 1,000,000,000 USD'
+        ),
+      })
+      return
+    }
+    if (
+      !isUpdate &&
+      data.settlement_type === 'prepaid' &&
+      !isValidCustomerAmount(Number(data.prepaid_amount))
+    ) {
+      form.setError('prepaid_amount', {
+        type: 'manual',
+        message: t(
+          'Prepaid amount must be greater than 0 and at most 1,000,000,000 USD'
+        ),
+      })
+      return
     }
 
     setIsSubmitting(true)
@@ -409,6 +444,96 @@ export function UsersMutateDrawer({
                   )}
                 />
               </SideDrawerSection>
+
+              {!isUpdate && (
+                <SideDrawerSection>
+                  <h3 className='text-sm font-medium'>
+                    {t('Customer account')}
+                  </h3>
+                  <FormField
+                    control={form.control}
+                    name='settlement_type'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Settlement')}</FormLabel>
+                        <Select
+                          items={settlementItems}
+                          value={field.value ?? 'none'}
+                          onValueChange={(value) =>
+                            value !== null && field.onChange(value)
+                          }
+                        >
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              {settlementItems.map((item) => (
+                                <SelectItem key={item.value} value={item.value}>
+                                  {item.label}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FormDescription>
+                          {t(
+                            'Used only for bill reconciliation; it does not affect API access or charges.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {settlementType === 'credit' && (
+                    <FormField
+                      control={form.control}
+                      name='credit_limit'
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('Credit limit (USD)')}</FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              type='number'
+                              min={0}
+                              step='0.01'
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+                  {settlementType === 'prepaid' && (
+                    <FormField
+                      control={form.control}
+                      name='prepaid_amount'
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('Prepaid amount (USD)')}</FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              type='number'
+                              min={0}
+                              step='0.01'
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            {t(
+                              'Recorded as the first payment on the creation date.'
+                            )}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  )}
+                </SideDrawerSection>
+              )}
 
               {/* Group & Quota Settings (Update only) */}
               {isUpdate && (
