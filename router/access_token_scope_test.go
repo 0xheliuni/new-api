@@ -143,6 +143,25 @@ func TestAccessTokenRouteRulesCoverEveryDashboardRoute(t *testing.T) {
 	}
 }
 
+// 客户对账接口带出结算方式、授信额度和逐笔收款的金额/备注/操作人，目录里这些
+// 数据归 billing；导出与汇总仍按 log:read 保持兼容，自助对账单只读自己的用量。
+func TestAccessTokenBillRoutesUseDeclaredScopes(t *testing.T) {
+	for _, tc := range []struct {
+		key, scope string
+	}{
+		{"GET /api/log/bill/statement", "billing:read"},
+		{"GET /api/log/bill/customers", "billing:read"},
+		{"GET /api/log/bill/summary", "log:read"},
+		{"GET /api/log/bill/export", "log:read"},
+		{"GET /api/log/self/bill/statement", "usage:read"},
+	} {
+		rule, ok := middleware.AccessTokenRouteRule(tc.key)
+		require.True(t, ok, tc.key)
+		assert.Equal(t, "scope", rule.Kind(), tc.key)
+		assert.Equal(t, tc.scope, rule.Scope(), tc.key)
+	}
+}
+
 func TestAccessTokenCatalogCoversEveryPermission(t *testing.T) {
 	catalog := service.AccessTokenCatalog(1, common.RoleRootUser)
 	scopes := map[string]bool{}
