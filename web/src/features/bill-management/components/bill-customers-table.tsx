@@ -30,6 +30,7 @@ import { useTableUrlState } from '@/hooks/use-table-url-state'
 
 import { getBillCustomers, type BillCustomerRow } from '../api'
 import { useBillQuery } from '../hooks/use-bill-query'
+import { billColumnClassName } from '../lib/columns'
 import { toBillQueryParams } from '../lib/search'
 import { SettlementBadge } from './bill-account-card'
 import { BillDiscountCell } from './bill-discount-cell'
@@ -186,6 +187,7 @@ export function BillCustomersTable() {
       isFetching={customers.isFetching}
       emptyTitle={t('No bill data')}
       skeletonKeyPrefix='bill-customers-skeleton'
+      getColumnClassName={billColumnClassName}
       toolbar={
         <div className='space-y-2'>
           {customers.data?.truncated && <BillTruncatedNotice />}

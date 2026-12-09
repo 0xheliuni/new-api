@@ -38,6 +38,7 @@ import {
   type BillSummaryParams,
 } from '../api'
 import { useBillQuery } from '../hooks/use-bill-query'
+import { billColumnClassName } from '../lib/columns'
 import { toBillQueryParams } from '../lib/search'
 import { BillDiscountCell } from './bill-discount-cell'
 import { BillFilterBar } from './bill-filter-bar'
@@ -266,6 +267,7 @@ export function BillDetailTable() {
       isFetching={summary.isFetching}
       emptyTitle={t('No bill data')}
       skeletonKeyPrefix='bill-detail-skeleton'
+      getColumnClassName={billColumnClassName}
       getRowClassName={(row) =>
         row.original.kind === 'subtotal' ? 'bg-muted/40 font-medium' : undefined
       }

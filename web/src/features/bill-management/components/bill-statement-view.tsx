@@ -30,6 +30,7 @@ import { formatNumber } from '@/lib/format'
 
 import { getBillStatement, type BillStatementLine } from '../api'
 import { useBillQuery } from '../hooks/use-bill-query'
+import { billColumnClassName } from '../lib/columns'
 import { toBillQueryParams } from '../lib/search'
 import { BillAccountCard } from './bill-account-card'
 import { BillDiscountCell } from './bill-discount-cell'
@@ -149,6 +150,7 @@ export function BillStatementView() {
         isFetching={statement.isFetching}
         emptyTitle={t('No bill data')}
         skeletonKeyPrefix='bill-statement-skeleton'
+        getColumnClassName={billColumnClassName}
         showPagination={false}
         getRowClassName={(row) =>
           row.original.isTotal ? 'bg-muted/40 font-medium' : undefined
