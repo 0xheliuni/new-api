@@ -151,6 +151,11 @@ export interface ManageUserQuotaPayload {
   action: 'add_quota'
   mode: QuotaAdjustMode
   value: number
+  /**
+   * 增加额度时把本次金额计入客户账户的口径：credit 授信额度，paid 已付（记一笔收款）。
+   * 不传则只调整用户额度，不动客户账户。
+   */
+  billing_type?: 'credit' | 'paid'
 }
 
 /**

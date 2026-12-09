@@ -43,6 +43,7 @@ interface UserQuotaDialogProps {
 export function UserQuotaDialog(props: UserQuotaDialogProps) {
   const { t } = useTranslation()
   const [mode, setMode] = useState<QuotaAdjustMode>('add')
+  const [billingType, setBillingType] = useState<'credit' | 'paid'>('credit')
   const [amount, setAmount] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -83,6 +84,7 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
         action: 'add_quota',
         mode,
         value: mode === 'override' ? value : Math.abs(value),
+        ...(mode === 'add' ? { billing_type: billingType } : {}),
       })
       if (result.success) {
         toast.success(t('Quota adjusted successfully'))
@@ -157,6 +159,32 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
             ))}
           </div>
         </div>
+
+        {mode === 'add' && (
+          <div className='space-y-2'>
+            <Label>{t('Count toward customer account')}</Label>
+            <div className='flex gap-1'>
+              {(['credit', 'paid'] as const).map((type) => (
+                <Button
+                  key={type}
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className={cn(
+                    billingType === type &&
+                      'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground'
+                  )}
+                  onClick={() => setBillingType(type)}
+                >
+                  {type === 'credit' ? t('Credit limit') : t('Paid')}
+                </Button>
+              ))}
+            </div>
+            <p className='text-muted-foreground text-xs'>
+              {t("Determines the customer's remaining balance")}
+            </p>
+          </div>
+        )}
 
         <div className='space-y-2'>
           <Label>

@@ -68,7 +68,7 @@ func setupManageUserTestDB(t *testing.T) *gorm.DB {
 			}
 		}
 	})
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.AuthFlow{}, &model.TwoFA{}, &model.PasskeyCredential{}, &model.UserAccessToken{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.AuthFlow{}, &model.TwoFA{}, &model.PasskeyCredential{}, &model.UserAccessToken{}, &model.CustomerAccount{}, &model.CustomerPayment{}))
 	require.NoError(t, logDB.AutoMigrate(&model.Log{}, &model.AuditLog{}))
 	versionQuery := "SELECT version()"
 	if dialect == "sqlite" {
@@ -314,6 +314,98 @@ func TestManageUserQuotaRecordsTopupAndAudit(t *testing.T) {
 	}
 }
 
+func TestManageUserQuotaBillingType(t *testing.T) {
+	newBillingTestUser := func(t *testing.T, db *gorm.DB, username string) model.User {
+		t.Helper()
+		user := model.User{Username: username, Role: common.RoleCommonUser, Quota: 0, AffCode: username + "-aff"}
+		require.NoError(t, db.Create(&user).Error)
+		return user
+	}
+	firstAuditParams := func(t *testing.T) string {
+		t.Helper()
+		var audits []model.AuditLog
+		require.NoError(t, model.LOG_DB.Find(&audits).Error)
+		require.Len(t, audits, 1)
+		require.True(t, audits[0].Success)
+		params, err := common.Marshal(audits[0].Other.Op.Params)
+		require.NoError(t, err)
+		return string(params)
+	}
+
+	t.Run("credit", func(t *testing.T) {
+		db := setupManageUserTestDB(t)
+		user := newBillingTestUser(t, db, "billing-credit")
+		createQuotaTestOperator(t, db, common.RoleRootUser)
+
+		value := int(common.QuotaPerUnit * 100) // $100
+		recorder := performManageUserRequest(t, fmt.Sprintf(`{"id":%d,"action":"add_quota","mode":"add","value":%d,"billing_type":"credit"}`, user.Id, value))
+		assert.Equal(t, http.StatusOK, recorder.Code)
+		require.Contains(t, recorder.Body.String(), `"success":true`)
+
+		account, err := model.GetCustomerAccount(user.Id)
+		require.NoError(t, err)
+		require.NotNil(t, account)
+		assert.Equal(t, model.SettlementTypeCredit, account.SettlementType)
+		assert.EqualValues(t, model.USDToMicroUSD(100), account.CreditLimitMicroUSD)
+
+		params := firstAuditParams(t)
+		assert.Contains(t, params, `"billing_type":"credit"`)
+		assert.Contains(t, params, fmt.Sprintf(`"credit_limit_micro_usd":%d`, model.USDToMicroUSD(100)))
+	})
+
+	t.Run("paid", func(t *testing.T) {
+		db := setupManageUserTestDB(t)
+		user := newBillingTestUser(t, db, "billing-paid")
+		createQuotaTestOperator(t, db, common.RoleRootUser)
+
+		value := int(common.QuotaPerUnit * 50) // $50
+		recorder := performManageUserRequest(t, fmt.Sprintf(`{"id":%d,"action":"add_quota","mode":"add","value":%d,"billing_type":"paid"}`, user.Id, value))
+		assert.Equal(t, http.StatusOK, recorder.Code)
+		require.Contains(t, recorder.Body.String(), `"success":true`)
+
+		account, err := model.GetCustomerAccount(user.Id)
+		require.NoError(t, err)
+		require.NotNil(t, account)
+		assert.Equal(t, model.SettlementTypePrepaid, account.SettlementType)
+		payments, err := model.ListCustomerPayments(user.Id, 0)
+		require.NoError(t, err)
+		require.Len(t, payments, 1)
+		assert.EqualValues(t, model.USDToMicroUSD(50), payments[0].AmountMicroUSD)
+		assert.Equal(t, 9999, payments[0].CreatedBy)
+		assert.Equal(t, "调整额度", payments[0].Note)
+
+		params := firstAuditParams(t)
+		assert.Contains(t, params, `"billing_type":"paid"`)
+		assert.Contains(t, params, fmt.Sprintf(`"payment_id":%d`, payments[0].Id))
+		assert.Contains(t, params, fmt.Sprintf(`"payment_amount_micro_usd":%d`, model.USDToMicroUSD(50)))
+	})
+
+	t.Run("invalid", func(t *testing.T) {
+		db := setupManageUserTestDB(t)
+		user := newBillingTestUser(t, db, "billing-invalid")
+		createQuotaTestOperator(t, db, common.RoleRootUser)
+
+		recorder := performManageUserRequest(t, fmt.Sprintf(`{"id":%d,"action":"add_quota","mode":"add","value":500,"billing_type":"unknown"}`, user.Id))
+		require.Contains(t, recorder.Body.String(), `"success":false`)
+		require.NoError(t, db.First(&user, user.Id).Error)
+		assert.Zero(t, user.Quota)
+		account, err := model.GetCustomerAccount(user.Id)
+		require.NoError(t, err)
+		assert.Nil(t, account)
+
+		// 「减少」不能计入口径。
+		recorder = performManageUserRequest(t, fmt.Sprintf(`{"id":%d,"action":"add_quota","mode":"subtract","value":500,"billing_type":"paid"}`, user.Id))
+		require.Contains(t, recorder.Body.String(), `"success":false`)
+		var audits []model.AuditLog
+		require.NoError(t, model.LOG_DB.Find(&audits).Error)
+		require.Len(t, audits, 2)
+		params, err := common.Marshal(audits[1].Other.Op.Params)
+		require.NoError(t, err)
+		assert.Contains(t, string(params), `"failure_reason":"invalid_parameters"`)
+		assert.Contains(t, string(params), `"billing_type":"paid"`)
+	})
+}
+
 func TestManageUserQuotaFailuresDoNotRecordTopup(t *testing.T) {
 	for _, tc := range []struct {
 		name, mode string
@@ -541,7 +633,7 @@ func TestManageUserQuotaConcurrentSnapshots(t *testing.T) {
 	results := make(chan result, 2)
 	for _, value := range []int{10, 20} {
 		go func(value int) {
-			adjustment, err := model.AdjustUserQuota(user.Id, common.RoleRootUser, "add", value)
+			adjustment, err := model.AdjustUserQuota(user.Id, 1, common.RoleRootUser, "add", value, "")
 			results <- result{adjustment, err, value}
 		}(value)
 	}

@@ -17,6 +17,9 @@ func manageUserQuota(c *gin.Context, req ManageRequest) {
 		"mode":            req.Mode,
 		"requested_quota": req.Value,
 	}
+	if req.BillingType != "" {
+		params["billing_type"] = req.BillingType
+	}
 	switch req.Mode {
 	case "add":
 		action = "user.quota_add"
@@ -43,7 +46,7 @@ func manageUserQuota(c *gin.Context, req ManageRequest) {
 		markAuditLogged(c)
 	}()
 
-	adjustment, err := model.AdjustUserQuota(req.Id, c.GetInt("role"), req.Mode, req.Value)
+	adjustment, err := model.AdjustUserQuota(req.Id, c.GetInt("id"), c.GetInt("role"), req.Mode, req.Value, req.BillingType)
 	if err != nil {
 		switch {
 		case errors.Is(err, model.ErrInvalidUserQuotaAdjustment):
@@ -74,6 +77,15 @@ func manageUserQuota(c *gin.Context, req ManageRequest) {
 	params["to"] = adjustment.After
 	if req.Mode != "override" {
 		params["quota"] = req.Value
+	}
+	if adjustment.BillingType != "" {
+		params["billing_type"] = adjustment.BillingType
+		if adjustment.BillingType == model.SettlementTypeCredit {
+			params["credit_limit_micro_usd"] = adjustment.CreditLimitMicroUSD
+		} else {
+			params["payment_id"] = adjustment.PaymentID
+			params["payment_amount_micro_usd"] = adjustment.PaymentAmountMicroUSD
+		}
 	}
 	success = true
 	operation := model.AuditOperation{Action: action, Params: params}

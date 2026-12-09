@@ -1237,6 +1237,8 @@ type ManageRequest struct {
 	Action string `json:"action"`
 	Value  int    `json:"value"`
 	Mode   string `json:"mode"`
+	// 增加额度时可选把本次金额计入客户账户：credit 授信额度、paid 已付（记一笔收款）。
+	BillingType string `json:"billing_type"`
 }
 
 // ManageUser Only admin user can do this

@@ -20,9 +20,21 @@ type UserQuotaAdjustment struct {
 	Username string
 	Before   int
 	After    int
+
+	// 本次调整同时计入客户账户时的结果；未指定计入口径时为零值。
+	BillingType           string
+	CreditLimitMicroUSD   int64
+	PaymentID             int
+	PaymentAmountMicroUSD int64
+	BillingAt             int64
 }
 
-func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuotaAdjustment, error) {
+// 单笔手动调整额度最多计入客户账户的金额为 10 亿美元，与授信、收款的上限一致。
+const maxQuotaBillingMicroUSD = MaxCustomerAmountUSD * MicroUSDPerUSD
+
+// AdjustUserQuota 手动增减用户额度。billingType 非空时（只能是 add 模式）把本次调整
+// 同时计入客户账户：credit 调高授信额度，paid 记一笔收款，供账单判断剩余金额。
+func AdjustUserQuota(userID, operatorID, operatorRole int, mode string, value int, billingType string) (*UserQuotaAdjustment, error) {
 	if userID <= 0 || (mode != "add" && mode != "subtract" && mode != "override") {
 		return nil, ErrInvalidUserQuotaAdjustment
 	}
@@ -31,6 +43,11 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuo
 	}
 	if value > common.MaxWalletQuota || value < -common.MaxWalletQuota {
 		return nil, ErrWalletQuotaLimitExceeded
+	}
+	if billingType != "" {
+		if mode != "add" || (billingType != "credit" && billingType != "paid") {
+			return nil, ErrInvalidUserQuotaAdjustment
+		}
 	}
 
 	var adjustment UserQuotaAdjustment
@@ -68,6 +85,11 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuo
 			}
 		}
 		adjustment = UserQuotaAdjustment{UserID: user.Id, Username: user.Username, Before: user.Quota, After: after}
+		if billingType != "" {
+			if err := applyQuotaBilling(tx, &user, operatorID, billingType, value, &adjustment); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -83,4 +105,47 @@ func AdjustUserQuota(userID, operatorRole int, mode string, value int) (*UserQuo
 		}
 	}
 	return &adjustment, nil
+}
+
+// applyQuotaBilling 把一次「增加额度」并入客户账户：credit 记为授信额度，paid 记为一笔收款。
+// 没有账户时按所选口径新建；授信加到已有账户的授信额度上，已付保留原结算方式。
+func applyQuotaBilling(tx *gorm.DB, user *User, operatorID int, billingType string, value int, adjustment *UserQuotaAdjustment) error {
+	micro := USDToMicroUSD(float64(value) / common.QuotaPerUnit)
+	if micro <= 0 || micro > maxQuotaBillingMicroUSD {
+		return ErrInvalidUserQuotaAdjustment
+	}
+	now := common.GetTimestamp()
+	var account CustomerAccount
+	err := tx.Where("user_id = ?", user.Id).First(&account).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		account = CustomerAccount{UserId: user.Id, StartAt: now, SettlementType: SettlementTypePrepaid}
+	} else if err != nil {
+		return err
+	}
+	if billingType == "credit" {
+		account.SettlementType = SettlementTypeCredit
+		account.CreditLimitMicroUSD += micro
+	}
+	if err := SaveCustomerAccount(tx, &account); err != nil {
+		return err
+	}
+	adjustment.BillingType = billingType
+	adjustment.CreditLimitMicroUSD = account.CreditLimitMicroUSD
+	adjustment.BillingAt = now
+	if billingType == "paid" {
+		payment := CustomerPayment{
+			UserId:         user.Id,
+			AmountMicroUSD: micro,
+			PaidAt:         now,
+			Note:           "调整额度",
+			CreatedBy:      operatorID,
+			UpdatedBy:      operatorID,
+		}
+		if err := CreateCustomerPayment(tx, &payment); err != nil {
+			return err
+		}
+		adjustment.PaymentID = payment.Id
+		adjustment.PaymentAmountMicroUSD = payment.AmountMicroUSD
+	}
+	return nil
 }
