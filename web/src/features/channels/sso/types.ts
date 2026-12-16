@@ -20,6 +20,18 @@ For commercial licensing, please contact support@quantumnous.com
 // Channel SSO Types
 // ============================================================================
 
+/** GET /api/channel/sso/status */
+export type ChannelSSOStatus = {
+  enabled: boolean
+  /** English reason key shown when the feature is disabled. */
+  reason?: string
+  proxy_domain?: string
+  scheme?: string
+  session_ttl?: number
+  /** Where the persistent encryption secret comes from. */
+  secret_source?: 'settings' | 'environment' | ''
+}
+
 /** GET /api/channel/:id/sso */
 export type ChannelSSOConfig = {
   configured: boolean

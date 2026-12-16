@@ -325,9 +325,11 @@ it('shows the "not enabled" message while creating a channel under React StrictM
 })
 
 it('shows the "not enabled" message with read-only fields while creating a channel', async () => {
+  const reason =
+    'Set the SSO proxy domain in System Settings or SSO_PROXY_DOMAIN in the server environment'
   vi.mocked(getChannelSSOStatus).mockResolvedValue({
     success: true,
-    data: { enabled: false },
+    data: { enabled: false, reason },
   })
 
   render(
@@ -342,6 +344,10 @@ it('shows the "not enabled" message with read-only fields while creating a chann
   expect(
     await screen.findByText('Channel SSO is not enabled on this server')
   ).toBeInTheDocument()
+  expect(await screen.findByText(reason)).toBeInTheDocument()
+  expect(
+    screen.getByRole('button', { name: 'Open Channel SSO settings' })
+  ).toHaveAttribute('href', '/system-settings/channel-sso/settings')
   for (const label of [
     'Upstream Console URL',
     'Username',
@@ -626,6 +632,9 @@ describe('channel SSO transition page', () => {
     expect(
       screen.queryByRole('img', { name: 'Sign-in failed' })
     ).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Keep this page open until the upstream console opens.')
+    ).toBeInTheDocument()
     expect(defaultSecureVerification.requestVerification).not.toHaveBeenCalled()
 
     await waitFor(

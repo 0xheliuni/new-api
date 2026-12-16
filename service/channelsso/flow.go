@@ -26,6 +26,10 @@ var (
 	ErrInvalidBaseURL    = errors.New("Upstream URL is invalid or not allowed")
 	ErrInvalidEntryPath  = errors.New("Entry path must start with / and must not contain // or \\")
 	ErrConfigIncomplete  = errors.New("Upstream URL, username and password are required")
+	// ErrCredentialUnreadable is returned when a stored upstream password
+	// cannot be opened anymore, typically because the Channel SSO secret
+	// was changed. The admin must re-enter the password.
+	ErrCredentialUnreadable = errors.New("The stored upstream password can no longer be decrypted; re-enter it in the channel's SSO settings")
 )
 
 const (
@@ -307,7 +311,8 @@ func Check(ctx context.Context, channelID, adminUserID int, adminAuthVersion int
 	if !reused {
 		password, err := Open(cred.PasswordCipher)
 		if err != nil {
-			return nil, err
+			common.SysError(common.LogText("channel sso: open stored upstream password for channel %d failed: %v", channelID, err))
+			return nil, ErrCredentialUnreadable
 		}
 		jar = &Jar{}
 		result, err := up.Login(ctx, jar, cred.Username, string(password))

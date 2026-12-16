@@ -314,7 +314,7 @@ func InitResources() error {
 
 	if cfg := channelsso.LoadConfig(); cfg.ProxyDomain != "" {
 		if err := channelsso.Enabled(); err != nil {
-			common.SysError(common.LogText("channel sso: %s; it requires CRYPTO_SECRET or SESSION_SECRET and, for https, SESSION_COOKIE_SECURE=true", err))
+			common.SysError(common.LogText("channel sso: %s", err.Error()))
 		}
 	}
 

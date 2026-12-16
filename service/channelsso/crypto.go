@@ -9,8 +9,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
-
-	"github.com/QuantumNous/new-api/common"
 )
 
 // hkdfInfo is the HKDF context label for keys derived for this feature. It
@@ -26,13 +24,13 @@ const aesKeySize = 32
 // would leak information useful to an attacker probing stored ciphertexts.
 var errSealedCiphertextInvalid = errors.New("channel sso: sealed ciphertext is invalid")
 
-// sealingKey derives the AES-256-GCM key used by Seal and Open from
-// common.CryptoSecret via HKDF-SHA256, labeled with hkdfInfo. Deriving a
-// feature-scoped key, rather than using common.CryptoSecret directly,
-// keeps upstream credential ciphertexts independent of any other use of
-// that secret.
+// sealingKey derives the AES-256-GCM key used by Seal and Open from the
+// effective Channel SSO secret (see Secret) via HKDF-SHA256, labeled with
+// hkdfInfo. Deriving a feature-scoped key, rather than using the secret
+// directly, keeps upstream credential ciphertexts independent of any other
+// use of the same secret.
 func sealingKey() ([]byte, error) {
-	return hkdf.Key(sha256.New, []byte(common.CryptoSecret), nil, hkdfInfo, aesKeySize)
+	return hkdf.Key(sha256.New, []byte(Secret()), nil, hkdfInfo, aesKeySize)
 }
 
 // Seal encrypts plaintext with AES-256-GCM under the key derived from

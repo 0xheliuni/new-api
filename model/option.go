@@ -240,6 +240,9 @@ func validateOptionValue(key string, value string) error {
 	if key == legacyAccessTokenRetireAtKey {
 		return errLegacyRetireAtReadOnly
 	}
+	if system_setting.IsChannelSSOOption(key) {
+		return system_setting.ValidateChannelSSOOption(key, value)
+	}
 	if err := operation_setting.ValidateQuotaOption(key, value); err != nil {
 		return err
 	}

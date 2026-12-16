@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -47,30 +48,45 @@ func setupChannelSSOModelTest(t *testing.T) {
 	})
 }
 
-// setTestConfig installs a package-level config and explicit-secret flag for
-// the duration of the test, restoring the previous state on cleanup.
+// setTestConfig installs an environment baseline and explicit-secret flag
+// for the duration of the test, restoring the previous state on cleanup. It
+// clears the System Settings overlay so Current resolves exactly to cfg.
 func setTestConfig(t *testing.T, cfg Config, explicit bool, secureCookie bool) {
 	t.Helper()
 
+	setTestSettings(t, system_setting.ChannelSSOSettings{})
+
 	mu.Lock()
-	prevConfig := current
-	prevExplicit := explicitSecret
+	prevEnv := env
 	mu.Unlock()
 	prevSecure := common.SessionCookieSecure
 
 	mu.Lock()
-	current = cfg
-	explicitSecret = explicit
+	env = envSettings{
+		ProxyDomain:    cfg.ProxyDomain,
+		Scheme:         cfg.Scheme,
+		SessionTTL:     cfg.SessionTTL,
+		explicitSecret: explicit,
+	}
 	mu.Unlock()
 	common.SessionCookieSecure = secureCookie
 
 	t.Cleanup(func() {
 		mu.Lock()
-		current = prevConfig
-		explicitSecret = prevExplicit
+		env = prevEnv
 		mu.Unlock()
 		common.SessionCookieSecure = prevSecure
 	})
+}
+
+// setTestSettings installs the System Settings overlay for the duration of
+// the test, restoring the previous values on cleanup.
+func setTestSettings(t *testing.T, settings system_setting.ChannelSSOSettings) {
+	t.Helper()
+	live := system_setting.GetChannelSSOSettings()
+	prev := *live
+	*live = settings
+	t.Cleanup(func() { *live = prev })
 }
 
 func TestSealOpenRoundTrip(t *testing.T) {
@@ -139,6 +155,74 @@ func TestLoadConfigInvalidTTLFallsBackToDefault(t *testing.T) {
 	t.Setenv("SSO_SESSION_TTL", "30m")
 	cfg = LoadConfig()
 	assert.Equal(t, 30*time.Minute, cfg.SessionTTL)
+}
+
+func TestCurrentPrefersSystemSettingsOverEnvironment(t *testing.T) {
+	setTestConfig(t, Config{ProxyDomain: "env.example.com", Scheme: "https", SessionTTL: 2 * time.Hour}, true, true)
+	setTestSettings(t, system_setting.ChannelSSOSettings{
+		ProxyDomain: "Console.Example.com:8443",
+		Scheme:      "http",
+		SessionTTL:  3600,
+		Secret:      strings.Repeat("s", system_setting.ChannelSSOMinSecretLength),
+	})
+
+	cfg := Current()
+	assert.Equal(t, "console.example.com:8443", cfg.ProxyDomain)
+	assert.Equal(t, "http", cfg.Scheme)
+	assert.Equal(t, time.Hour, cfg.SessionTTL)
+	assert.Equal(t, "settings", SecretSource())
+	assert.NoError(t, Enabled())
+	assert.Equal(t, "http://ow1ff033.console.example.com:8443", ProxyOrigin("ow1ff033"))
+}
+
+func TestEnvironmentRemainsFallbackForUnsetSettings(t *testing.T) {
+	setTestConfig(t, Config{ProxyDomain: "env.example.com", Scheme: "http", SessionTTL: 90 * time.Minute}, true, false)
+	setTestSettings(t, system_setting.ChannelSSOSettings{})
+
+	cfg := Current()
+	assert.Equal(t, "env.example.com", cfg.ProxyDomain)
+	assert.Equal(t, "http", cfg.Scheme)
+	assert.Equal(t, 90*time.Minute, cfg.SessionTTL)
+	assert.Equal(t, "environment", SecretSource())
+	assert.NoError(t, Enabled())
+}
+
+func TestEnabledNamesTheUnmetCondition(t *testing.T) {
+	var disabled *DisabledError
+
+	setTestConfig(t, Config{Scheme: "https"}, true, true)
+	require.ErrorAs(t, Enabled(), &disabled)
+	assert.Contains(t, disabled.Reason, "proxy domain")
+
+	setTestConfig(t, Config{ProxyDomain: "sso.example.com", Scheme: "https"}, false, true)
+	require.ErrorAs(t, Enabled(), &disabled)
+	assert.Contains(t, disabled.Reason, "secret")
+
+	setTestConfig(t, Config{ProxyDomain: "sso.example.com", Scheme: "https"}, true, false)
+	require.ErrorAs(t, Enabled(), &disabled)
+	assert.Contains(t, disabled.Reason, "SESSION_COOKIE_SECURE")
+
+	setTestConfig(t, Config{ProxyDomain: "sso.example.com", Scheme: "ftp"}, true, true)
+	require.ErrorAs(t, Enabled(), &disabled)
+	assert.Contains(t, disabled.Reason, "https or http")
+}
+
+func TestRotatingSecretMakesStoredCiphertextUnreadable(t *testing.T) {
+	setTestConfig(t, Config{ProxyDomain: "sso.example.com", Scheme: "http"}, true, false)
+	setTestSettings(t, system_setting.ChannelSSOSettings{
+		Secret: strings.Repeat("a", system_setting.ChannelSSOMinSecretLength),
+	})
+	sealed, err := Seal([]byte("upstream-password"))
+	require.NoError(t, err)
+	opened, err := Open(sealed)
+	require.NoError(t, err)
+	assert.Equal(t, "upstream-password", string(opened))
+
+	setTestSettings(t, system_setting.ChannelSSOSettings{
+		Secret: strings.Repeat("b", system_setting.ChannelSSOMinSecretLength),
+	})
+	_, err = Open(sealed)
+	assert.ErrorIs(t, err, errSealedCiphertextInvalid)
 }
 
 // TestCredentialUpsertAndCascadeDelete pins two contracts the data layer

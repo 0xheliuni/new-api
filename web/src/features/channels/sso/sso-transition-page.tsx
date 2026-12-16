@@ -40,35 +40,32 @@ type Outcome = 'running' | 'success' | 'error'
 function StepIcon(props: { status: ChannelSSOStep['status'] }) {
   if (props.status === 'running') {
     return (
-      <Loader2
-        className='size-4 animate-spin text-neutral-500'
-        aria-hidden='true'
-      />
+      <span className='flex size-7 items-center justify-center rounded-full bg-neutral-900 text-white shadow-sm ring-4 ring-neutral-900/5'>
+        <Loader2 className='size-3.5 animate-spin' aria-hidden='true' />
+      </span>
     )
   }
   if (props.status === 'success') {
     return (
-      <span className='flex size-5 items-center justify-center rounded-full bg-green-600'>
-        <Check
-          className='size-3 text-white'
-          strokeWidth={3}
-          aria-hidden='true'
-        />
+      <span className='flex size-7 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm ring-4 ring-emerald-600/10'>
+        <Check className='size-3.5' strokeWidth={3} aria-hidden='true' />
       </span>
     )
   }
   if (props.status === 'error') {
     return (
-      <span className='flex size-5 items-center justify-center rounded-full bg-red-600'>
-        <X className='size-3 text-white' strokeWidth={3} aria-hidden='true' />
+      <span className='flex size-7 items-center justify-center rounded-full bg-red-600 text-white shadow-sm ring-4 ring-red-600/10'>
+        <X className='size-3.5' strokeWidth={3} aria-hidden='true' />
       </span>
     )
   }
   return (
     <span
-      className='size-5 rounded-full border-2 border-neutral-200'
+      className='flex size-7 items-center justify-center rounded-full border border-neutral-200 bg-white'
       aria-hidden='true'
-    />
+    >
+      <span className='size-1.5 rounded-full bg-neutral-300' />
+    </span>
   )
 }
 
@@ -77,21 +74,33 @@ function StepRow(props: {
   label: string
   description: string
   statusLabel: string
+  isLast: boolean
 }) {
   const { status } = props.step
   return (
-    <li className='flex items-start gap-3'>
+    <li className='relative flex gap-3 pb-6 last:pb-0'>
+      {!props.isLast && (
+        <span
+          aria-hidden='true'
+          className='absolute top-8 left-[13px] h-[calc(100%-1.5rem)] w-px bg-neutral-200'
+        />
+      )}
       <span
         role='img'
         aria-label={props.statusLabel}
-        className='flex size-5 shrink-0 items-center justify-center'
+        className='relative z-10 flex size-7 shrink-0 items-center justify-center'
       >
         <StepIcon status={status} />
       </span>
-      <div className='min-w-0 flex-1'>
+      <div
+        className={cn(
+          'min-w-0 flex-1 rounded-lg px-2 py-0.5 transition-colors',
+          status === 'running' && '-ml-2 bg-neutral-50'
+        )}
+      >
         <p
           className={cn(
-            'text-sm leading-5 font-medium',
+            'text-sm leading-6 font-medium',
             status === 'pending' ? 'text-neutral-400' : 'text-neutral-900'
           )}
         >
@@ -99,7 +108,7 @@ function StepRow(props: {
         </p>
         <p
           className={cn(
-            'mt-0.5 text-xs break-words',
+            'text-xs break-words',
             status === 'error' ? 'text-red-600' : 'text-neutral-500'
           )}
         >
@@ -113,9 +122,9 @@ function StepRow(props: {
 function ResultMark(props: { outcome: Outcome }) {
   if (props.outcome === 'success') {
     return (
-      <span className='animate-in fade-in zoom-in-50 flex size-20 items-center justify-center rounded-full bg-green-600 shadow-[0_8px_24px_rgba(22,163,74,0.35)] duration-300'>
+      <span className='animate-in fade-in zoom-in-50 flex size-20 items-center justify-center rounded-full bg-emerald-600 shadow-[0_16px_40px_-12px_rgba(5,150,105,0.6)] duration-300'>
         <Check
-          className='size-11 text-white'
+          className='size-10 text-white'
           strokeWidth={3}
           aria-hidden='true'
         />
@@ -124,17 +133,20 @@ function ResultMark(props: { outcome: Outcome }) {
   }
   if (props.outcome === 'error') {
     return (
-      <span className='animate-in fade-in zoom-in-50 flex size-20 items-center justify-center rounded-full bg-red-600 shadow-[0_8px_24px_rgba(220,38,38,0.3)] duration-300'>
-        <X className='size-11 text-white' strokeWidth={3} aria-hidden='true' />
+      <span className='animate-in fade-in zoom-in-50 flex size-20 items-center justify-center rounded-full bg-red-600 shadow-[0_16px_40px_-12px_rgba(220,38,38,0.55)] duration-300'>
+        <X className='size-10 text-white' strokeWidth={3} aria-hidden='true' />
       </span>
     )
   }
   return (
-    <span className='flex size-20 items-center justify-center rounded-full bg-neutral-100'>
-      <Loader2
-        className='size-9 animate-spin text-neutral-400'
-        aria-hidden='true'
-      />
+    <span className='relative flex size-20 items-center justify-center'>
+      <span className='absolute inset-0 rounded-full bg-neutral-900/5 motion-safe:animate-ping' />
+      <span className='relative flex size-20 items-center justify-center rounded-full bg-neutral-100'>
+        <Loader2
+          className='size-8 animate-spin text-neutral-400'
+          aria-hidden='true'
+        />
+      </span>
     </span>
   )
 }
@@ -146,6 +158,11 @@ function hostOf(url: string | null): string | null {
   } catch {
     return url
   }
+}
+
+function initialOf(value: string): string {
+  const trimmed = value.trim()
+  return trimmed ? trimmed.charAt(0).toUpperCase() : '·'
 }
 
 type SSOTransitionPageProps = {
@@ -209,21 +226,41 @@ export function SSOTransitionPage(props: SSOTransitionPageProps) {
   }, [failedStep?.key])
 
   return (
-    <main className='flex min-h-svh w-full items-center justify-center bg-white px-4 py-10 text-neutral-900'>
-      <section className='w-full max-w-sm rounded-2xl border border-neutral-200 bg-white px-8 py-10 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_32px_rgba(0,0,0,0.06)]'>
-        <header className='text-center'>
-          <h1 className='truncate text-xl font-semibold tracking-tight'>
+    <main className='relative flex min-h-svh w-full items-center justify-center overflow-hidden bg-neutral-50 px-4 py-10 text-neutral-900'>
+      <div
+        aria-hidden='true'
+        className='pointer-events-none absolute inset-0 overflow-hidden'
+      >
+        <div className='absolute -top-40 left-1/2 h-[28rem] w-[56rem] -translate-x-1/2 rounded-full bg-gradient-to-br from-emerald-200/60 via-sky-200/50 to-indigo-200/50 blur-3xl' />
+        <div className='absolute -right-24 -bottom-24 size-80 rounded-full bg-indigo-200/40 blur-3xl' />
+      </div>
+
+      <section
+        aria-busy={outcome === 'running'}
+        className='relative w-full max-w-md rounded-3xl border border-neutral-200/80 bg-white/90 px-8 py-9 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_24px_60px_-20px_rgba(15,23,42,0.25)] backdrop-blur'
+      >
+        <header className='flex flex-col items-center text-center'>
+          <span
+            aria-hidden='true'
+            className='mb-4 flex size-12 items-center justify-center rounded-2xl bg-neutral-900 text-lg font-semibold tracking-tight text-white shadow-sm'
+          >
+            {initialOf(siteTitle)}
+          </span>
+          <p className='text-[11px] font-medium tracking-[0.18em] text-neutral-400 uppercase'>
+            {t('Single Sign-On')}
+          </p>
+          <h1 className='mt-1 w-full truncate text-xl font-semibold tracking-tight'>
             {siteTitle}
           </h1>
           {header.baseUrl && (
-            <p className='mt-1 truncate text-xs text-neutral-400'>
+            <p className='mt-1 w-full truncate text-xs text-neutral-400'>
               {header.baseUrl}
             </p>
           )}
         </header>
 
-        <ol aria-live='polite' className='mt-8 flex flex-col gap-5'>
-          {STEP_ORDER.map((key) => {
+        <ol aria-live='polite' className='mt-8 flex flex-col'>
+          {STEP_ORDER.map((key, index) => {
             const step = stepsByKey.get(key)
             if (!step) return null
             return (
@@ -233,12 +270,13 @@ export function SSOTransitionPage(props: SSOTransitionPageProps) {
                 label={stepMeta[key].label}
                 description={stepMeta[key].description}
                 statusLabel={statusLabels[step.status]}
+                isLast={index === STEP_ORDER.length - 1}
               />
             )
           })}
         </ol>
 
-        <div className='mt-10 flex flex-col items-center gap-3'>
+        <div className='mt-8 flex flex-col items-center gap-3 border-t border-neutral-100 pt-8'>
           <span role='img' aria-labelledby={resultLabelId}>
             <ResultMark outcome={outcome} />
           </span>
@@ -246,7 +284,7 @@ export function SSOTransitionPage(props: SSOTransitionPageProps) {
             id={resultLabelId}
             className={cn(
               'text-sm font-medium',
-              outcome === 'success' && 'text-green-700',
+              outcome === 'success' && 'text-emerald-700',
               outcome === 'error' && 'text-red-600',
               outcome === 'running' && 'text-neutral-500'
             )}
@@ -274,6 +312,10 @@ export function SSOTransitionPage(props: SSOTransitionPageProps) {
             </Button>
           </div>
         )}
+
+        <p className='mt-8 text-center text-[11px] leading-5 text-neutral-400'>
+          {t('Keep this page open until the upstream console opens.')}
+        </p>
       </section>
     </main>
   )

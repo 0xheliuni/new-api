@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { KeySquare, Loader2 } from 'lucide-react'
+import { CircleAlert, KeySquare, Loader2 } from 'lucide-react'
 import {
   forwardRef,
   useCallback,
@@ -30,7 +30,7 @@ import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PasswordInput } from '@/components/password-input'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -104,6 +104,7 @@ export const ChannelSSOSection = forwardRef<
   const [notEnabledMessage, setNotEnabledMessage] = useState<string | null>(
     null
   )
+  const [disabledReason, setDisabledReason] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [isClearing, setIsClearing] = useState(false)
@@ -126,6 +127,7 @@ export const ChannelSSOSection = forwardRef<
       const channelId = props.channelId
       setIsLoading(true)
       setNotEnabledMessage(null)
+      setDisabledReason(null)
       let cancelled = false
       void getChannelSSOConfig(channelId)
         .then((res) => {
@@ -133,6 +135,13 @@ export const ChannelSSOSection = forwardRef<
           if (!res.success) {
             if (res.message_key === NOT_ENABLED_MESSAGE_KEY) {
               setNotEnabledMessage(t(NOT_ENABLED_MESSAGE_KEY))
+              void getChannelSSOStatus()
+                .then((status) => {
+                  if (!cancelled && status.success && status.data?.reason) {
+                    setDisabledReason(status.data.reason)
+                  }
+                })
+                .catch(() => {})
               return
             }
             throw createServerError(res, t('Failed to load SSO settings'))
@@ -179,6 +188,7 @@ export const ChannelSSOSection = forwardRef<
       setHasPassword(false)
       setConfigured(false)
       setNotEnabledMessage(null)
+      setDisabledReason(null)
       initialRef.current = next
       // Edit mode learns this from the config request; when creating there
       // is no channel yet, so ask the server directly. Best-effort: on any
@@ -188,6 +198,7 @@ export const ChannelSSOSection = forwardRef<
         .then((res) => {
           if (cancelled || !res.success || res.data?.enabled !== false) return
           setNotEnabledMessage(t(NOT_ENABLED_MESSAGE_KEY))
+          if (res.data.reason) setDisabledReason(res.data.reason)
         })
         .catch(() => {})
       return () => {
@@ -317,7 +328,30 @@ export const ChannelSSOSection = forwardRef<
 
       {notEnabledMessage && (
         <Alert>
-          <AlertDescription>{notEnabledMessage}</AlertDescription>
+          <CircleAlert aria-hidden='true' />
+          <AlertTitle>{notEnabledMessage}</AlertTitle>
+          <AlertDescription className='space-y-2'>
+            {disabledReason && <p>{t(disabledReason)}</p>}
+            <p>
+              {t(
+                'A super administrator can enable it in System Settings → Channel SSO. Saving the settings there applies them immediately.'
+              )}
+            </p>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              render={
+                <a
+                  href='/system-settings/channel-sso/settings'
+                  target='_blank'
+                  rel='noopener noreferrer'
+                />
+              }
+            >
+              {t('Open Channel SSO settings')}
+            </Button>
+          </AlertDescription>
         </Alert>
       )}
 

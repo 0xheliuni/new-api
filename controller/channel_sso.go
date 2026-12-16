@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -22,6 +23,7 @@ var channelSSOMessageErrors = []error{
 	channelsso.ErrInvalidBaseURL,
 	channelsso.ErrInvalidEntryPath,
 	channelsso.ErrConfigIncomplete,
+	channelsso.ErrCredentialUnreadable,
 	channelsso.ErrUpstreamNotHTTPS,
 	channelsso.ErrSiteUnreachable,
 	channelsso.ErrNotNewAPI,
@@ -69,10 +71,24 @@ func channelSSOChannelID(c *gin.Context) (int, bool) {
 }
 
 // GetChannelSSOStatus tells the console whether channel SSO is enabled on
-// this server, so the channel editor can show the feature as unavailable
-// before anything is typed (including when creating a channel).
+// this server, why it is disabled when it is, and the effective proxy
+// settings the administrator configured. The secret itself is never
+// returned; only its source.
 func GetChannelSSOStatus(c *gin.Context) {
-	common.ApiSuccess(c, gin.H{"enabled": channelsso.Enabled() == nil})
+	cfg := channelsso.Current()
+	enabledErr := channelsso.Enabled()
+	data := gin.H{
+		"enabled":       enabledErr == nil,
+		"reason":        "",
+		"proxy_domain":  cfg.ProxyDomain,
+		"scheme":        cfg.Scheme,
+		"session_ttl":   int(cfg.SessionTTL / time.Second),
+		"secret_source": channelsso.SecretSource(),
+	}
+	if enabledErr != nil {
+		data["reason"] = enabledErr.Error()
+	}
+	common.ApiSuccess(c, data)
 }
 
 func GetChannelSSOConfig(c *gin.Context) {

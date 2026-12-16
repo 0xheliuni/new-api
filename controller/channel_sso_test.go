@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
@@ -203,18 +204,23 @@ type ssoResponse struct {
 	MessageKey string `json:"message_key"`
 	Code       string `json:"code"`
 	Data       struct {
-		Configured  bool   `json:"configured"`
-		BaseURL     string `json:"base_url"`
-		Username    string `json:"username"`
-		EntryPath   string `json:"entry_path"`
-		HasPassword bool   `json:"has_password"`
-		SessionID   string `json:"session_id"`
-		Enabled     bool   `json:"enabled"`
-		SiteName    string `json:"site_name"`
-		Role        int    `json:"role"`
-		Reused      bool   `json:"reused"`
-		EnterURL    string `json:"enter_url"`
-		IDs         []int  `json:"ids"`
+		Configured   bool   `json:"configured"`
+		BaseURL      string `json:"base_url"`
+		Username     string `json:"username"`
+		EntryPath    string `json:"entry_path"`
+		HasPassword  bool   `json:"has_password"`
+		SessionID    string `json:"session_id"`
+		Enabled      bool   `json:"enabled"`
+		Reason       string `json:"reason"`
+		ProxyDomain  string `json:"proxy_domain"`
+		Scheme       string `json:"scheme"`
+		SessionTTL   int    `json:"session_ttl"`
+		SecretSource string `json:"secret_source"`
+		SiteName     string `json:"site_name"`
+		Role         int    `json:"role"`
+		Reused       bool   `json:"reused"`
+		EnterURL     string `json:"enter_url"`
+		IDs          []int  `json:"ids"`
 	} `json:"data"`
 }
 
@@ -273,6 +279,11 @@ func TestSSODisabledReturnsNotEnabled(t *testing.T) {
 	_, status := env.request(t, env.rootA, http.MethodGet, "/api/channel/sso/status", "", "")
 	require.True(t, status.Success)
 	assert.True(t, status.Data.Enabled)
+	assert.Empty(t, status.Data.Reason)
+	assert.Equal(t, "modex-ai.cloud", status.Data.ProxyDomain)
+	assert.Equal(t, "http", status.Data.Scheme)
+	assert.Equal(t, "environment", status.Data.SecretSource)
+	assert.Equal(t, int((2 * time.Hour).Seconds()), status.Data.SessionTTL)
 
 	t.Setenv("SSO_PROXY_DOMAIN", "")
 	channelsso.LoadConfig()
@@ -282,6 +293,8 @@ func TestSSODisabledReturnsNotEnabled(t *testing.T) {
 	_, status = env.request(t, env.rootA, http.MethodGet, "/api/channel/sso/status", "", "")
 	require.True(t, status.Success, "the status probe itself must not fail when the feature is off")
 	assert.False(t, status.Data.Enabled)
+	assert.Contains(t, status.Data.Reason, "proxy domain")
+	assert.NotEmpty(t, status.Data.SecretSource)
 }
 
 func TestGetConfigNeverReturnsPassword(t *testing.T) {

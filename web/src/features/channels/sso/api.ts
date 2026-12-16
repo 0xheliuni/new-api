@@ -22,6 +22,7 @@ import type {
   ChannelSSOCheckResult,
   ChannelSSOConfig,
   ChannelSSOOpenResult,
+  ChannelSSOStatus,
   ChannelSSOValidateResult,
   SaveChannelSSOConfigBody,
 } from './types'
@@ -49,11 +50,12 @@ const channelActionConfig = (
 })
 
 /**
- * Whether Channel SSO is enabled on this server (requires super admin).
+ * Whether Channel SSO is enabled on this server, why it is disabled when it
+ * is, and the effective proxy configuration (requires super admin).
  */
 export async function getChannelSSOStatus(
   signal?: AbortSignal
-): Promise<ChannelSSOApiResponse<{ enabled: boolean }>> {
+): Promise<ChannelSSOApiResponse<ChannelSSOStatus>> {
   const res = await api.get(
     '/api/channel/sso/status',
     channelActionConfig({ signal })
