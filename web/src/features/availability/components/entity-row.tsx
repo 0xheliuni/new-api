@@ -17,57 +17,59 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
+
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { deriveOverallStatus, formatMetric, STATUS_STYLES } from '../lib'
-import type { AvailabilityEntity } from '../types'
+
+import { deriveOverallStatus, METRIC_KEYS, STATUS_DOTS } from '../lib'
+import type { AvailabilityEntity, AvailabilityMetricKey } from '../types'
 
 interface EntityRowProps {
   entity: AvailabilityEntity
+  summary: Record<AvailabilityMetricKey, string>
 }
 
-/**
- * 折叠头内容：状态点、名称、24h 请求数，以及右侧四个指标摘要。
- * 指标摘要在窄屏隐藏，避免和名称挤在一行。
- */
-export function EntityRow({ entity }: EntityRowProps) {
-  const { t } = useTranslation()
-
-  // 单实体状态复用同一套阈值，传入只含自己的数组
-  const status = deriveOverallStatus([entity])
-  const style = STATUS_STYLES[status]
-
-  const summary = [
-    { label: t('Success Rate'), value: formatMetric('successRate', entity.current.successRatePct) },
-    { label: t('TTFT'), value: formatMetric('ttft', entity.current.ttftMs) },
-    { label: t('TPS'), value: formatMetric('tps', entity.current.tps) },
-    { label: t('Latency'), value: formatMetric('latency', entity.current.latencyMs) },
-  ]
+export function EntityRow(props: EntityRowProps) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const status = deriveOverallStatus([props.entity])
+  const labels = {
+    successRate: t('Success Rate'),
+    ttft: t('TTFT'),
+    tps: t('TPS'),
+    latency: t('Latency'),
+  }
 
   return (
-    <div className='flex w-full items-center gap-3'>
-      <span
-        className={cn('size-2 shrink-0 rounded-full', style.dot)}
-        aria-hidden
-      />
-      <div className='flex min-w-0 flex-col items-start gap-0.5'>
-        <span className='truncate text-sm font-medium'>{entity.name}</span>
-        <span className='text-muted-foreground text-[11px] tabular-nums'>
-          {t('{{count}} requests / 24h', { count: entity.requests })}
+    <span className='flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-4'>
+      <span className='flex min-w-0 items-center gap-2.5'>
+        <span
+          className={cn('size-2 shrink-0 rounded-full', STATUS_DOTS[status])}
+          aria-hidden
+        />
+        <span className='flex min-w-0 flex-col gap-0.5'>
+          <span className='truncate font-semibold' title={props.entity.name}>
+            {props.entity.name}
+          </span>
+          <span className='text-muted-foreground text-xs font-normal tabular-nums'>
+            {t('{{count}} requests / 24h', {
+              count: formatNumber(props.entity.requests, locale),
+            })}
+          </span>
         </span>
-      </div>
-      <div className='ml-auto flex shrink-0 items-center gap-3 pr-2 text-xs tabular-nums'>
-        {summary.map((item) => (
-          <div
-            key={item.label}
-            className='hidden flex-col items-end md:flex'
-          >
-            <span className='text-muted-foreground text-[10px]'>
-              {item.label}
+      </span>
+      {/* Expanded cards display the same readings next to their titles. */}
+      <span className='grid grid-cols-2 gap-x-3 gap-y-2 text-xs tabular-nums group-aria-expanded/accordion-trigger:hidden min-[400px]:grid-cols-4 sm:ml-auto sm:shrink-0 sm:gap-x-5'>
+        {METRIC_KEYS.map((key) => (
+          <span key={key} className='flex flex-col gap-0.5 sm:items-end'>
+            <span className='text-muted-foreground text-[11px] font-normal'>
+              {labels[key]}
             </span>
-            <span className='font-medium'>{item.value}</span>
-          </div>
+            <span>{props.summary[key]}</span>
+          </span>
         ))}
-      </div>
-    </div>
+      </span>
+    </span>
   )
 }

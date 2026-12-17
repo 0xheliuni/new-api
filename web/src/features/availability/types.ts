@@ -23,7 +23,7 @@ export type AvailabilityDimension = 'group' | 'model'
 export type AvailabilityMetricKey = 'successRate' | 'ttft' | 'tps' | 'latency'
 
 /** 总体状态，由最差实体的成功率推导。 */
-export type OverallStatus = 'operational' | 'degraded' | 'incident'
+export type OverallStatus = 'operational' | 'degraded' | 'incident' | 'unknown'
 
 /**
  * 数值一律 `number | null`：null 表示该桶无数据，图表应断线而非归零。

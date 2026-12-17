@@ -17,6 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
+
 import type { AvailabilityDimension, AvailabilityResponse } from './types'
 
 export async function getAvailability(
@@ -25,10 +27,10 @@ export async function getAvailability(
   const res = await api.get('/api/status/availability', {
     params: { dimension },
   })
-  return res.data.data
+  return requireServerSuccess(res.data).data
 }
 
 export async function getAvailabilityRpm(): Promise<number> {
   const res = await api.get('/api/status/availability/rpm')
-  return res.data.data.rpm
+  return requireServerSuccess(res.data).data.rpm
 }

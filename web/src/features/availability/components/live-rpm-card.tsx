@@ -16,11 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { useEffect, useMemo, useState } from 'react'
 import { VChart } from '@visactor/react-vchart'
+import { Activity } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+
+import { IconBadge } from '@/components/ui/icon-badge'
+import { getTrendChartStyle } from '@/features/dashboard/lib/charts'
+import { toIntlLocale } from '@/i18n/languages'
+import { formatNumber } from '@/lib/format'
 import { useChartTheme } from '@/lib/use-chart-theme'
 import { VCHART_OPTION } from '@/lib/vchart'
+
 import { getAvailabilityRpm } from '../api'
 
 /** sparkline 保留的采样点数。 */
@@ -29,7 +36,8 @@ const MAX_POINTS = 30
 const POLL_INTERVAL_MS = 10_000
 
 export function LiveRpmCard() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const { resolvedTheme, themeReady } = useChartTheme()
   const [history, setHistory] = useState<number[]>([])
 
@@ -65,51 +73,53 @@ export function LiveRpmCard() {
       value,
     }))
 
+    const style = getTrendChartStyle(['rpm'])
     return {
       type: 'area',
       data: [{ id: 'rpm', values }],
       xField: 'tick',
       yField: 'value',
-      area: { style: { fillOpacity: 0.18, fill: '#4a93b5' } },
-      line: { style: { lineWidth: 2, stroke: '#4a93b5' } },
-      point: { visible: false },
+      color: style.color.range,
+      area: style.area,
+      line: style.line,
+      point: style.point,
+      padding: 2,
       axes: [
         { orient: 'bottom', visible: false },
         { orient: 'left', visible: false },
       ],
       tooltip: { visible: false },
-      background: { fill: 'transparent' },
+      background: 'transparent',
+      theme: resolvedTheme,
       animation: false,
     }
-  }, [history])
+  }, [history, resolvedTheme])
 
   return (
     <div
       data-testid='status-live-rpm'
-      className='flex flex-col gap-2 rounded-2xl border p-4'
+      className='bg-card flex min-w-0 items-center gap-3 rounded-xl border p-4'
     >
-      <div className='flex items-baseline justify-between gap-2'>
-        <span className='text-muted-foreground text-xs font-medium'>
-          {t('Live Requests / min')}
-        </span>
-        <span className='text-lg font-semibold tabular-nums'>
-          {latest === undefined ? '—' : latest}
+      <IconBadge tone='chart-4' size='lg'>
+        <Activity />
+      </IconBadge>
+      <div className='flex flex-col gap-1'>
+        <div className='flex flex-wrap items-baseline gap-x-2'>
+          <span className='text-base font-semibold tabular-nums'>
+            {latest === undefined ? '—' : formatNumber(latest, locale)}
+          </span>
+          <span className='text-xs font-medium'>
+            {t('Live Requests / min')}
+          </span>
+        </div>
+        <span className='text-muted-foreground text-xs'>
+          {t('Rolling 60-second count on this node')}
         </span>
       </div>
-      <div className='h-[48px]'>
+      <div aria-hidden className='ml-auto h-11 w-1/4 max-w-44 min-w-0 sm:w-1/3'>
         {themeReady && history.length > 1 && (
-          <VChart
-            spec={{
-              ...spec,
-              theme: resolvedTheme === 'dark' ? 'dark' : 'light',
-              background: 'transparent',
-            }}
-            option={VCHART_OPTION}
-          />
+          <VChart spec={spec} option={VCHART_OPTION} />
         )}
-      </div>
-      <div className='text-muted-foreground text-[11px]'>
-        {t('Rolling 60-second count on this node')}
       </div>
     </div>
   )

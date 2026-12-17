@@ -26,19 +26,15 @@ import type {
 const OPERATIONAL_THRESHOLD = 99
 const DEGRADED_THRESHOLD = 95
 
-/**
- * 总体状态取所有实体中最差的成功率。
- *
- * 无任何数据时按 operational 处理——空系统不是故障系统。
- */
+/** 按最低成功率推导状态；没有近期样本时显示未知。 */
 export function deriveOverallStatus(
   entities: AvailabilityEntity[]
 ): OverallStatus {
   const rates = entities
     .map((e) => e.current.successRatePct)
-    .filter((v): v is number => v !== null)
+    .filter((v): v is number => Number.isFinite(v))
 
-  if (rates.length === 0) return 'operational'
+  if (rates.length === 0) return 'unknown'
 
   const worst = Math.min(...rates)
   if (worst >= OPERATIONAL_THRESHOLD) return 'operational'
@@ -46,37 +42,11 @@ export function deriveOverallStatus(
   return 'incident'
 }
 
-/** 状态对应的 Tailwind 类名族。 */
-export const STATUS_STYLES: Record<
-  OverallStatus,
-  { dot: string; text: string; bg: string }
-> = {
-  operational: {
-    dot: 'bg-emerald-500',
-    text: 'text-emerald-600 dark:text-emerald-400',
-    bg: 'bg-emerald-500/10',
-  },
-  degraded: {
-    dot: 'bg-amber-500',
-    text: 'text-amber-600 dark:text-amber-400',
-    bg: 'bg-amber-500/10',
-  },
-  incident: {
-    dot: 'bg-rose-500',
-    text: 'text-rose-600 dark:text-rose-400',
-    bg: 'bg-rose-500/10',
-  },
-}
-
-/** 指标配色族，取自参考实现的低饱和蓝绿系。 */
-export const METRIC_COLORS: Record<
-  AvailabilityMetricKey,
-  { best: string; lines: string[] }
-> = {
-  successRate: { best: '#3f9d6b', lines: ['#9ad3b4', '#65b98c', '#2f7d54'] },
-  ttft: { best: '#4f86c6', lines: ['#9ab8dd', '#6f9fd0', '#3f6fa8'] },
-  tps: { best: '#4a93b5', lines: ['#97c2d4', '#6aaac6', '#3a7892'] },
-  latency: { best: '#3f9b9b', lines: ['#8fc6c6', '#5fb2b2', '#327e7e'] },
+export const STATUS_DOTS: Record<OverallStatus, string> = {
+  operational: 'bg-success',
+  degraded: 'bg-warning',
+  incident: 'bg-destructive',
+  unknown: 'bg-muted-foreground',
 }
 
 /** 指标展示顺序，与后端 map 键一致。 */
@@ -87,30 +57,37 @@ export const METRIC_KEYS: AvailabilityMetricKey[] = [
   'latency',
 ]
 
-/**
- * 指标数值格式化。null 统一显示为破折号，避免读成 0。
- */
-export function formatMetric(
+/** Convert API milliseconds once, before plotting or formatting a value. */
+export function metricDisplayValue(
   metric: AvailabilityMetricKey,
   value: number | null
-): string {
-  if (value === null || Number.isNaN(value)) return '—'
-  switch (metric) {
-    case 'successRate':
-      return `${value.toFixed(2)}%`
-    case 'ttft':
-    case 'latency':
-      return `${Math.round(value)} ms`
-    case 'tps':
-      return value.toFixed(1)
-  }
+): number | null {
+  if (value == null || !Number.isFinite(value)) return null
+  return metric === 'ttft' || metric === 'latency' ? value / 1000 : value
 }
 
-/** 为子线按索引取色，超出调色板长度后循环。 */
-export function lineColor(
-  metric: AvailabilityMetricKey,
-  index: number
-): string {
-  const palette = METRIC_COLORS[metric].lines
-  return palette[index % palette.length]
+export type MetricFormatter = (value: number | null) => string
+
+/** Preserve millisecond precision in seconds and the fixed precision of rates. */
+export function createMetricFormatters(
+  locale: string | undefined,
+  secondsUnit: string
+): Record<AvailabilityMetricKey, MetricFormatter> {
+  const seconds = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 })
+  const rate = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+  const tps = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })
+  const duration: MetricFormatter = (value) =>
+    value === null ? '—' : `${seconds.format(value)} ${secondsUnit}`
+  return {
+    ttft: duration,
+    latency: duration,
+    successRate: (value) => (value === null ? '—' : `${rate.format(value)}%`),
+    tps: (value) => (value === null ? '—' : tps.format(value)),
+  }
 }

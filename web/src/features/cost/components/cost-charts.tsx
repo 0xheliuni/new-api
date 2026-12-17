@@ -18,10 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { VChart } from '@visactor/react-vchart'
 import { BarChart3, LineChart } from 'lucide-react'
-import { type ReactNode, useCallback, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { IconBadge, type IconBadgeTone } from '@/components/ui/icon-badge'
+import { ChartCard } from '@/components/chart-card'
 import { useChartTheme } from '@/lib/use-chart-theme'
 import { VCHART_OPTION } from '@/lib/vchart'
 
@@ -32,45 +32,6 @@ import type { CostGranularity, CostOverview } from '../types'
 interface CostChartsProps {
   overview?: CostOverview
   loading?: boolean
-}
-
-/**
- * Card shell matching the dashboard's chart cards (Model Call Analytics, Quota
- * Distribution): icon badge, title and total in the header, then the chart.
- */
-function ChartCard(props: {
-  icon: ReactNode
-  tone: IconBadgeTone
-  title: string
-  summary: string
-  isEmpty: boolean
-  emptyText: string
-  children: ReactNode
-}) {
-  return (
-    <div className='overflow-hidden rounded-lg border'>
-      <div className='flex w-full items-center gap-2 border-b px-3 py-2 sm:px-5 sm:py-3'>
-        <IconBadge tone={props.tone} size='sm'>
-          {props.icon}
-        </IconBadge>
-        <div className='text-sm font-semibold'>{props.title}</div>
-        {props.summary && (
-          <span className='text-muted-foreground text-xs tabular-nums'>
-            {props.summary}
-          </span>
-        )}
-      </div>
-      <div className='h-[300px] p-1.5 sm:h-96 sm:p-2'>
-        {props.isEmpty ? (
-          <div className='text-muted-foreground flex h-full items-center justify-center text-sm'>
-            {props.emptyText}
-          </div>
-        ) : (
-          props.children
-        )}
-      </div>
-    </div>
-  )
 }
 
 export function CostCharts({ overview, loading }: CostChartsProps) {
@@ -151,7 +112,6 @@ export function CostCharts({ overview, loading }: CostChartsProps) {
   const chartsReady = themeReady && !loading
   const trendEmpty = chartsReady && !(overview?.trend?.length ?? 0)
   const stackEmpty = chartsReady && !(overview?.cost_stack?.length ?? 0)
-  const emptyText = t('No data available')
   const totals = !loading && overview ? overview.totals : undefined
 
   return (
@@ -166,7 +126,6 @@ export function CostCharts({ overview, loading }: CostChartsProps) {
             : ''
         }
         isEmpty={trendEmpty}
-        emptyText={emptyText}
       >
         {chartsReady && (
           <VChart
@@ -191,7 +150,6 @@ export function CostCharts({ overview, loading }: CostChartsProps) {
             : ''
         }
         isEmpty={stackEmpty}
-        emptyText={emptyText}
       >
         {chartsReady && (
           <VChart

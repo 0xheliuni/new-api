@@ -16,14 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion'
-import { METRIC_KEYS } from '../lib'
+import { toIntlLocale } from '@/i18n/languages'
+
+import { createMetricFormatters, METRIC_KEYS, metricDisplayValue } from '../lib'
 import type { AvailabilityEntity, AvailabilityMetricKey } from '../types'
 import { EntityRow } from './entity-row'
 import { MetricChart } from './metric-chart'
@@ -32,8 +36,14 @@ interface EntityAccordionProps {
   entities: AvailabilityEntity[]
 }
 
-export function EntityAccordion({ entities }: EntityAccordionProps) {
-  const { t } = useTranslation()
+export function EntityAccordion(props: EntityAccordionProps) {
+  const { t, i18n } = useTranslation()
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const secondsUnit = t('s')
+  const formats = useMemo(
+    () => createMetricFormatters(locale, secondsUnit),
+    [locale, secondsUnit]
+  )
 
   const metricTitles: Record<AvailabilityMetricKey, string> = {
     successRate: t('Success Rate'),
@@ -45,33 +55,53 @@ export function EntityAccordion({ entities }: EntityAccordionProps) {
   return (
     <Accordion
       multiple
-      defaultValue={entities.length > 0 ? [entities[0].id] : []}
-      className='overflow-hidden rounded-2xl border'
+      defaultValue={props.entities.length > 0 ? [props.entities[0].id] : []}
+      className='gap-3'
     >
-      {entities.map((entity) => (
-        <AccordionItem
-          key={entity.id}
-          value={entity.id}
-          data-testid={`status-entity-${entity.id}`}
-        >
-          <AccordionTrigger className='px-5 py-3.5'>
-            <EntityRow entity={entity} />
-          </AccordionTrigger>
-          <AccordionContent className='px-5 pb-5'>
-            <div className='grid gap-6 lg:grid-cols-2'>
-              {METRIC_KEYS.map((key) => (
-                <MetricChart
-                  key={key}
-                  metricKey={key}
-                  metric={entity.metrics[key]}
-                  hours={entity.hours}
-                  title={metricTitles[key]}
-                />
-              ))}
-            </div>
-          </AccordionContent>
-        </AccordionItem>
-      ))}
+      {props.entities.map((entity) => {
+        const current = entity.current
+        const summary = {
+          successRate: formats.successRate(
+            metricDisplayValue('successRate', current.successRatePct)
+          ),
+          ttft: formats.ttft(metricDisplayValue('ttft', current.ttftMs)),
+          tps: formats.tps(metricDisplayValue('tps', current.tps)),
+          latency: formats.latency(
+            metricDisplayValue('latency', current.latencyMs)
+          ),
+        }
+        return (
+          <AccordionItem
+            key={entity.id}
+            value={entity.id}
+            data-testid={`status-entity-${entity.id}`}
+            className='bg-card min-w-0 rounded-xl border'
+          >
+            <AccordionTrigger className='hover:bg-muted/40 min-w-0 items-center gap-3 px-3 py-3 hover:no-underline sm:px-4'>
+              <EntityRow entity={entity} summary={summary} />
+            </AccordionTrigger>
+            <AccordionContent className='px-2 pb-2 sm:px-4 sm:pb-4'>
+              <div
+                role='group'
+                aria-label={entity.name}
+                className='grid grid-cols-1 gap-3 lg:grid-cols-2'
+              >
+                {METRIC_KEYS.map((key) => (
+                  <MetricChart
+                    key={key}
+                    metricKey={key}
+                    metric={entity.metrics[key]}
+                    hours={entity.hours}
+                    title={metricTitles[key]}
+                    summary={summary[key]}
+                    format={formats[key]}
+                  />
+                ))}
+              </div>
+            </AccordionContent>
+          </AccordionItem>
+        )
+      })}
     </Accordion>
   )
 }

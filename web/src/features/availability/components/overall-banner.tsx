@@ -16,62 +16,67 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { CircleCheck, CircleDashed, CircleX, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { cn } from '@/lib/utils'
+
+import { IconBadge } from '@/components/ui/icon-badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { STATUS_STYLES } from '../lib'
+import { formatTimestamp } from '@/lib/format'
+
 import type { OverallStatus } from '../types'
 
 interface OverallBannerProps {
   status: OverallStatus
+  generatedAt?: number
   loading?: boolean
 }
 
-export function OverallBanner({ status, loading }: OverallBannerProps) {
+export function OverallBanner(props: OverallBannerProps) {
   const { t } = useTranslation()
 
-  if (loading) {
-    return <Skeleton className='h-[74px] w-full rounded-2xl' />
+  if (props.loading) {
+    return <Skeleton className='h-20 w-full rounded-xl' />
   }
 
-  const style = STATUS_STYLES[status]
-  const label: Record<OverallStatus, string> = {
-    operational: t('All Systems Operational'),
-    degraded: t('Partially Degraded Performance'),
-    incident: t('Service Incident'),
-  }
-  const description: Record<OverallStatus, string> = {
-    operational: t('All groups are responding normally over the last hours'),
-    degraded: t('Some groups are showing elevated failure rates'),
-    incident: t('One or more groups are failing a significant share of requests'),
-  }
+  const states = {
+    operational: {
+      icon: CircleCheck,
+      tone: 'success',
+      label: t('All Systems Operational'),
+    },
+    degraded: {
+      icon: TriangleAlert,
+      tone: 'warning',
+      label: t('Partially Degraded Performance'),
+    },
+    incident: {
+      icon: CircleX,
+      tone: 'destructive',
+      label: t('Service Incident'),
+    },
+    unknown: {
+      icon: CircleDashed,
+      tone: 'neutral',
+      label: t('No data available'),
+    },
+  } as const
+  const { icon: Icon, tone, label } = states[props.status]
 
   return (
     <div
       data-testid='status-overall-banner'
-      className={cn(
-        'flex items-center gap-3 rounded-2xl px-5 py-4',
-        style.bg
-      )}
+      className='bg-card flex items-center gap-3 rounded-xl border p-4'
     >
-      <span className='relative flex size-2.5 shrink-0'>
-        <span
-          className={cn(
-            'absolute inline-flex size-full animate-ping rounded-full opacity-60',
-            style.dot
-          )}
-        />
-        <span
-          className={cn('relative inline-flex size-2.5 rounded-full', style.dot)}
-        />
-      </span>
-      <div className='flex flex-col gap-0.5'>
-        <div className={cn('text-sm font-semibold', style.text)}>
-          {label[status]}
-        </div>
-        <div className='text-muted-foreground text-xs'>
-          {description[status]}
-        </div>
+      <IconBadge tone={tone} size='lg'>
+        <Icon />
+      </IconBadge>
+      <div className='flex flex-col gap-1'>
+        <span className='text-base font-semibold'>{label}</span>
+        {props.generatedAt != null && (
+          <span className='text-muted-foreground text-xs tabular-nums'>
+            {t('Last updated:')} {formatTimestamp(props.generatedAt)}
+          </span>
+        )}
       </div>
     </div>
   )

@@ -16,7 +16,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { getDashboardChartColors } from '@/features/dashboard/lib/charts'
+import {
+  getDashboardChartColors,
+  getTrendChartStyle,
+} from '@/features/dashboard/lib/charts'
 
 import {
   foldChannelStack,
@@ -91,10 +94,6 @@ export function buildCostTrendSpec(
       }
     )
   }
-  const palette = getDashboardChartColors(3)
-  // The dashboard palette's first two slots are both blue, which would make
-  // revenue and cost hard to tell apart; take its blue, orange and green.
-  const range = [palette[0], palette[2], palette[3]]
   const seriesLine = {
     key: (datum: Datum) => String(datum?.series),
     value: (datum: Datum) => input.formatMoney(Number(datum?.value) || 0),
@@ -105,22 +104,15 @@ export function buildCostTrendSpec(
   }
 
   return {
-    type: 'area',
+    ...getTrendChartStyle([
+      input.labels.revenue,
+      input.labels.cost,
+      input.labels.profit,
+    ]),
     data: [{ id: 'costTrend', values }],
     xField: 'date',
     yField: 'value',
     seriesField: 'series',
-    stack: false,
-    legends: { visible: true, selectMode: 'single' },
-    color: {
-      type: 'ordinal',
-      domain: [input.labels.revenue, input.labels.cost, input.labels.profit],
-      range,
-    },
-    area: { style: { fillOpacity: 0.08, curveType: 'monotone' } },
-    line: { style: { lineWidth: 2, curveType: 'monotone' } },
-    point: { visible: false },
-    crosshair: { xField: { visible: true } },
     axes: [
       timeAxis(
         input.points.map((p) => p.date),

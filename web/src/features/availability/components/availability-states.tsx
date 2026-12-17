@@ -17,14 +17,16 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useTranslation } from 'react-i18next'
+
+import { EmptyState } from '@/components/empty-state'
 import { Skeleton } from '@/components/ui/skeleton'
 
 /** 折叠列表的加载骨架，条数与常见实体数量接近。 */
 export function AvailabilitySkeleton() {
   return (
-    <div className='flex flex-col gap-2'>
-      {Array.from({ length: 4 }).map((_, i) => (
-        <Skeleton key={i} className='h-[62px] w-full rounded-2xl' />
+    <div className='flex flex-col gap-3'>
+      {['s1', 's2', 's3', 's4'].map((key) => (
+        <Skeleton key={key} className='h-16 w-full rounded-xl' />
       ))}
     </div>
   )
@@ -39,19 +41,20 @@ export function AvailabilityEmpty({ metricsDisabled }: AvailabilityEmptyProps) {
   const { t } = useTranslation()
 
   return (
-    <div className='flex flex-col items-center gap-1.5 rounded-2xl border border-dashed px-5 py-12 text-center'>
-      <span className='text-sm font-medium'>
-        {metricsDisabled
+    <EmptyState
+      bordered
+      title={
+        metricsDisabled
           ? t('Performance metrics collection is disabled')
-          : t('No availability data yet')}
-      </span>
-      <span className='text-muted-foreground max-w-md text-xs'>
-        {metricsDisabled
+          : t('No availability data yet')
+      }
+      description={
+        metricsDisabled
           ? t(
               'Enable performance metrics collection in system settings to start recording availability data'
             )
-          : t('Availability data appears once requests have been relayed')}
-      </span>
-    </div>
+          : t('Availability data appears once requests have been relayed')
+      }
+    />
   )
 }

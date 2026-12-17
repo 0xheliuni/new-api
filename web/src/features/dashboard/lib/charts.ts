@@ -50,6 +50,32 @@ export function getDashboardChartColors(domainLength: number): string[] {
   )
 }
 
+/** Non-stacked trends share the dashboard palette and single-series focus. */
+export function getTrendChartStyle(domain: string[]) {
+  const palette = getDashboardChartColors(domain.length)
+  // Start with contrasting blue, orange and green rather than two adjacent blues.
+  const range = [palette[0], ...palette.slice(2), palette[1]].slice(
+    0,
+    domain.length
+  )
+  return {
+    type: 'area',
+    stack: false,
+    legends: { visible: true, selectMode: 'single' },
+    color: { type: 'ordinal', domain, range },
+    // More than three overlapping fills would turn the plot muddy.
+    area: {
+      style: {
+        fillOpacity: 0.24 / Math.max(3, domain.length),
+        curveType: 'monotone',
+      },
+    },
+    line: { style: { lineWidth: 2, curveType: 'monotone' } },
+    point: { visible: false },
+    crosshair: { xField: { visible: true } },
+  }
+}
+
 function renderQuotaCompat(rawQuota: number, digits = 4): string {
   const { config, meta } = getCurrencyDisplay()
   if (meta.kind === 'tokens') return rawQuota.toLocaleString()
