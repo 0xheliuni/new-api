@@ -8011,6 +8011,8 @@
     "Set the Channel SSO secret in System Settings or CRYPTO_SECRET in the server environment": "Укажите ключ SSO каналов в системных настройках или CRYPTO_SECRET в окружении сервера",
     "When the SSO proxy uses https, set SESSION_COOKIE_SECURE=true and SESSION_COOKIE_TRUSTED_URL in the server environment": "Если прокси SSO использует https, задайте SESSION_COOKIE_SECURE=true и SESSION_COOKIE_TRUSTED_URL в окружении сервера",
     "The stored upstream password can no longer be decrypted; re-enter it in the channel's SSO settings": "Сохранённый пароль вышестоящего сервиса больше нельзя расшифровать; введите его заново в настройках SSO канала",
-    "Keep this page open until the upstream console opens.": "Не закрывайте эту страницу до открытия консоли вышестоящего сервиса."
+    "Keep this page open until the upstream console opens.": "Не закрывайте эту страницу до открытия консоли вышестоящего сервиса.",
+"Разрешить HTTP для вышестоящего сервера": "Разрешить HTTP для вышестоящего сервера",
+"Принимать URL консоли вышестоящего сервера по http, даже если схема прокси — https. Имя пользователя, пароль и сеанс вышестоящего сервера передаются в открытом виде, поэтому включайте эту опцию только для доверенного сервера.": "Принимать URL консоли вышестоящего сервера по http, даже если схема прокси — https. Имя пользователя, пароль и сеанс вышестоящего сервера передаются в открытом виде, поэтому включайте эту опцию только для доверенного сервера."
   }
 }

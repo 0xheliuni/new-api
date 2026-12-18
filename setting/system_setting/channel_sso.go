@@ -24,14 +24,20 @@ type ChannelSSOSettings struct {
 	Scheme      string `json:"scheme"`
 	SessionTTL  int    `json:"session_ttl"`
 	Secret      string `json:"secret"`
+	// AllowHTTPUpstream lets a channel's upstream console URL use plain http
+	// even when the proxy scheme is https. It is off by default because the
+	// server signs in to and proxies the upstream over that hop, sending the
+	// upstream username, password, and session unencrypted.
+	AllowHTTPUpstream bool `json:"allow_http_upstream"`
 }
 
 // Option keys of the Channel SSO settings group.
 const (
-	ChannelSSOProxyDomainOption = "channel_sso.proxy_domain"
-	ChannelSSOSchemeOption      = "channel_sso.scheme"
-	ChannelSSOSessionTTLOption  = "channel_sso.session_ttl"
-	ChannelSSOSecretOption      = "channel_sso.secret"
+	ChannelSSOProxyDomainOption       = "channel_sso.proxy_domain"
+	ChannelSSOSchemeOption            = "channel_sso.scheme"
+	ChannelSSOSessionTTLOption        = "channel_sso.session_ttl"
+	ChannelSSOSecretOption            = "channel_sso.secret"
+	ChannelSSOAllowHTTPUpstreamOption = "channel_sso.allow_http_upstream"
 
 	// ChannelSSOMinSessionTTL and ChannelSSOMaxSessionTTL bound the session
 	// lifetime an administrator may configure, in seconds. The default
@@ -64,14 +70,16 @@ func IsChannelSSOOption(key string) bool {
 	return key == ChannelSSOProxyDomainOption ||
 		key == ChannelSSOSchemeOption ||
 		key == ChannelSSOSessionTTLOption ||
-		key == ChannelSSOSecretOption
+		key == ChannelSSOSecretOption ||
+		key == ChannelSSOAllowHTTPUpstreamOption
 }
 
 var (
-	ErrChannelSSOProxyDomainInvalid = errors.New("the SSO proxy domain must be a host or host:port without a scheme, path, wildcard, or whitespace")
-	ErrChannelSSOSchemeInvalid      = errors.New("the SSO proxy scheme must be https or http")
-	ErrChannelSSOSessionTTLInvalid  = fmt.Errorf("the SSO session lifetime must be a whole number of seconds between %d and %d", ChannelSSOMinSessionTTL, ChannelSSOMaxSessionTTL)
-	ErrChannelSSOSecretInvalid      = fmt.Errorf("the SSO secret must be %d to %d characters without surrounding whitespace", ChannelSSOMinSecretLength, ChannelSSOMaxSecretLength)
+	ErrChannelSSOProxyDomainInvalid       = errors.New("the SSO proxy domain must be a host or host:port without a scheme, path, wildcard, or whitespace")
+	ErrChannelSSOSchemeInvalid            = errors.New("the SSO proxy scheme must be https or http")
+	ErrChannelSSOSessionTTLInvalid        = fmt.Errorf("the SSO session lifetime must be a whole number of seconds between %d and %d", ChannelSSOMinSessionTTL, ChannelSSOMaxSessionTTL)
+	ErrChannelSSOSecretInvalid            = fmt.Errorf("the SSO secret must be %d to %d characters without surrounding whitespace", ChannelSSOMinSecretLength, ChannelSSOMaxSecretLength)
+	ErrChannelSSOAllowHTTPUpstreamInvalid = errors.New("the allow HTTP upstream option must be true or false")
 )
 
 // ValidateChannelSSOOption validates one option write before it is
@@ -104,6 +112,11 @@ func ValidateChannelSSOOption(key, value string) error {
 			return ErrChannelSSOSecretInvalid
 		}
 		return nil
+	case ChannelSSOAllowHTTPUpstreamOption:
+		if value == "" || value == "true" || value == "false" {
+			return nil
+		}
+		return ErrChannelSSOAllowHTTPUpstreamInvalid
 	default:
 		return nil
 	}

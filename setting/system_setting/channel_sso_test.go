@@ -15,6 +15,7 @@ func TestIsChannelSSOOption(t *testing.T) {
 		ChannelSSOSchemeOption,
 		ChannelSSOSessionTTLOption,
 		ChannelSSOSecretOption,
+		ChannelSSOAllowHTTPUpstreamOption,
 	} {
 		assert.True(t, IsChannelSSOOption(key), key)
 	}
@@ -89,12 +90,22 @@ func TestValidateChannelSSOSecret(t *testing.T) {
 	assert.ErrorIs(t, ValidateChannelSSOOption(ChannelSSOSecretOption, minimum+" "), ErrChannelSSOSecretInvalid)
 }
 
+func TestValidateChannelSSOAllowHTTPUpstream(t *testing.T) {
+	for _, value := range []string{"", "true", "false"} {
+		assert.NoError(t, ValidateChannelSSOOption(ChannelSSOAllowHTTPUpstreamOption, value), value)
+	}
+	for _, value := range []string{"1", "0", "TRUE", "yes", "on", " true"} {
+		assert.ErrorIs(t, ValidateChannelSSOOption(ChannelSSOAllowHTTPUpstreamOption, value), ErrChannelSSOAllowHTTPUpstreamInvalid, value)
+	}
+}
+
 func TestChannelSSOSettingsPersistenceRoundTrip(t *testing.T) {
 	settings := &ChannelSSOSettings{
-		ProxyDomain: "sso.example.com",
-		Scheme:      "http",
-		SessionTTL:  3600,
-		Secret:      strings.Repeat("s", ChannelSSOMinSecretLength),
+		ProxyDomain:       "sso.example.com",
+		Scheme:            "http",
+		SessionTTL:        3600,
+		Secret:            strings.Repeat("s", ChannelSSOMinSecretLength),
+		AllowHTTPUpstream: true,
 	}
 	manager := config.NewConfigManager()
 	manager.Register("channel_sso", settings)
@@ -108,14 +119,17 @@ func TestChannelSSOSettingsPersistenceRoundTrip(t *testing.T) {
 	require.Equal(t, "http", saved[ChannelSSOSchemeOption])
 	require.Equal(t, "3600", saved[ChannelSSOSessionTTLOption])
 	require.Equal(t, settings.Secret, saved[ChannelSSOSecretOption])
+	require.Equal(t, "true", saved[ChannelSSOAllowHTTPUpstreamOption])
 
 	settings.ProxyDomain = ""
 	settings.Scheme = ""
 	settings.SessionTTL = 0
 	settings.Secret = ""
+	settings.AllowHTTPUpstream = false
 	require.NoError(t, manager.LoadFromDB(saved))
 	assert.Equal(t, "sso.example.com", settings.EffectiveProxyDomain())
 	assert.Equal(t, "http", settings.EffectiveScheme())
 	assert.Equal(t, 3600, settings.EffectiveSessionTTL())
 	assert.Equal(t, strings.Repeat("s", ChannelSSOMinSecretLength), settings.EffectiveSecret())
+	assert.True(t, settings.AllowHTTPUpstream)
 }

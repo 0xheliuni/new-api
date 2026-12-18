@@ -8011,6 +8011,8 @@
     "Set the Channel SSO secret in System Settings or CRYPTO_SECRET in the server environment": "システム設定でチャネル SSO キーを設定するか、サーバーの環境変数 CRYPTO_SECRET を設定してください",
     "When the SSO proxy uses https, set SESSION_COOKIE_SECURE=true and SESSION_COOKIE_TRUSTED_URL in the server environment": "SSO プロキシが https を使用する場合は、サーバーの環境変数で SESSION_COOKIE_SECURE=true と SESSION_COOKIE_TRUSTED_URL を設定してください",
     "The stored upstream password can no longer be decrypted; re-enter it in the channel's SSO settings": "保存済みの上流パスワードを復号できなくなりました。チャネルの SSO 設定で再入力してください",
-    "Keep this page open until the upstream console opens.": "上流コンソールが開くまでこのページを閉じないでください。"
+    "Keep this page open until the upstream console opens.": "上流コンソールが開くまでこのページを閉じないでください。",
+"HTTP アップストリームを許可": "HTTP アップストリームを許可",
+"プロキシスキームが https のときも、アップストリームのコンソール URL に http を指定できるようにします。アップストリームのユーザー名、パスワード、セッションが暗号化されずに送信されるため、信頼できるアップストリームに対してのみ有効にしてください。": "プロキシスキームが https のときも、アップストリームのコンソール URL に http を指定できるようにします。アップストリームのユーザー名、パスワード、セッションが暗号化されずに送信されるため、信頼できるアップストリームに対してのみ有効にしてください。"
   }
 }

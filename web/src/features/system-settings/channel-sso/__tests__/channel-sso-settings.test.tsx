@@ -54,6 +54,7 @@ const defaults: ChannelSSOSettingsValues = {
   'channel_sso.scheme': 'https',
   'channel_sso.session_ttl': '7200',
   'channel_sso.secret': '',
+  'channel_sso.allow_http_upstream': 'false',
 }
 
 const enabledStatus = {
@@ -211,5 +212,25 @@ describe('Channel SSO settings', () => {
       )
     ).toBeInTheDocument()
     expect(mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('saves the allow-http-upstream switch as a boolean option', async () => {
+    const user = userEvent.setup()
+    render(<Fixture />)
+    await screen.findByText('Channel SSO is enabled')
+
+    const toggle = screen.getByRole('switch', { name: 'Allow HTTP upstream' })
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    await user.click(
+      screen.getByRole('button', { name: 'Save Channel SSO settings' })
+    )
+
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenCalledWith({
+        key: 'channel_sso.allow_http_upstream',
+        value: 'true',
+      })
+    )
   })
 })

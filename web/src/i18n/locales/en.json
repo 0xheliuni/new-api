@@ -8011,6 +8011,8 @@
     "Set the Channel SSO secret in System Settings or CRYPTO_SECRET in the server environment": "Set the Channel SSO secret in System Settings or CRYPTO_SECRET in the server environment",
     "When the SSO proxy uses https, set SESSION_COOKIE_SECURE=true and SESSION_COOKIE_TRUSTED_URL in the server environment": "When the SSO proxy uses https, set SESSION_COOKIE_SECURE=true and SESSION_COOKIE_TRUSTED_URL in the server environment",
     "The stored upstream password can no longer be decrypted; re-enter it in the channel's SSO settings": "The stored upstream password can no longer be decrypted; re-enter it in the channel's SSO settings",
-    "Keep this page open until the upstream console opens.": "Keep this page open until the upstream console opens."
+    "Keep this page open until the upstream console opens.": "Keep this page open until the upstream console opens.",
+"Allow HTTP upstream": "Allow HTTP upstream",
+"Accept a plain http upstream console URL while the proxy scheme is https. The upstream username, password, and session are sent unencrypted, so enable it only for a trusted upstream.": "Accept a plain http upstream console URL while the proxy scheme is https. The upstream username, password, and session are sent unencrypted, so enable it only for a trusted upstream."
   }
 }

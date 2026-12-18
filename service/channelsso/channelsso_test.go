@@ -649,6 +649,19 @@ func TestUpstreamRejectsPrivateAddress(t *testing.T) {
 	assert.Contains(t, err.Error(), "private IP address not allowed")
 }
 
+func TestNewUpstreamRejectsHTTPUpstreamUnlessAllowed(t *testing.T) {
+	allowPrivateUpstreamAccess(t)
+	setTestConfig(t, Config{Scheme: "https"}, true, true)
+
+	_, err := NewUpstream("http://127.0.0.1:80")
+	require.ErrorIs(t, err, ErrUpstreamNotHTTPS)
+
+	setTestSettings(t, system_setting.ChannelSSOSettings{AllowHTTPUpstream: true})
+	up, err := NewUpstream("http://127.0.0.1:80")
+	require.NoError(t, err)
+	assert.Equal(t, "http://127.0.0.1:80", up.BaseURL)
+}
+
 // --- Task 4: session, ticket, and host-label store ---
 
 // resetChannelSSOStore points the package at either the in-process memory

@@ -29,6 +29,7 @@ const defaultChannelSSOSettings: ChannelSSOSettingsValues = {
   'channel_sso.scheme': 'https',
   'channel_sso.session_ttl': '7200',
   'channel_sso.secret': '',
+  'channel_sso.allow_http_upstream': 'false',
 }
 
 /**
@@ -45,6 +46,8 @@ function resolveChannelSSOSettings(
     ...settings,
     'channel_sso.scheme': scheme === 'http' ? 'http' : 'https',
     'channel_sso.session_ttl': ttl === '' || ttl === '0' ? '7200' : ttl,
+    'channel_sso.allow_http_upstream':
+      settings['channel_sso.allow_http_upstream'] === 'true' ? 'true' : 'false',
   }
 }
 

@@ -8011,6 +8011,8 @@
     "Set the Channel SSO secret in System Settings or CRYPTO_SECRET in the server environment": "請在系統設定中填寫渠道單一登入金鑰，或在伺服器環境變數中設定 CRYPTO_SECRET",
     "When the SSO proxy uses https, set SESSION_COOKIE_SECURE=true and SESSION_COOKIE_TRUSTED_URL in the server environment": "當單一登入代理使用 https 時，請在伺服器環境變數中設定 SESSION_COOKIE_SECURE=true 與 SESSION_COOKIE_TRUSTED_URL",
     "The stored upstream password can no longer be decrypted; re-enter it in the channel's SSO settings": "已儲存的上游密碼無法再解密，請到該渠道的單一登入設定中重新填寫",
-    "Keep this page open until the upstream console opens.": "請保持此頁面開啟，直到上游控制檯載入完成。"
+    "Keep this page open until the upstream console opens.": "請保持此頁面開啟，直到上游控制檯載入完成。",
+"允許 HTTP 上游": "允許 HTTP 上游",
+"代理協定為 https 時仍接受 http 的上游控制檯網址。上游的使用者名稱、密碼與工作階段會以明文傳輸，請僅對可信的上游開啟。": "代理協定為 https 時仍接受 http 的上游控制檯網址。上游的使用者名稱、密碼與工作階段會以明文傳輸，請僅對可信的上游開啟。"
   }
 }

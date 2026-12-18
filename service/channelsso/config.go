@@ -48,6 +48,9 @@ type Config struct {
 	Scheme string
 	// SessionTTL is how long an activated SSO session stays valid.
 	SessionTTL time.Duration
+	// AllowHTTPUpstream permits a plain-http upstream console URL while the
+	// proxy scheme is https. Off unless enabled in System Settings.
+	AllowHTTPUpstream bool
 }
 
 // envSettings is the environment baseline captured once by LoadConfig,
@@ -115,6 +118,7 @@ func Current() Config {
 		if seconds := settings.EffectiveSessionTTL(); seconds > 0 {
 			cfg.SessionTTL = time.Duration(seconds) * time.Second
 		}
+		cfg.AllowHTTPUpstream = settings.AllowHTTPUpstream
 	}
 	return cfg
 }

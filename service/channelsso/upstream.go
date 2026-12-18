@@ -93,20 +93,20 @@ type Upstream struct {
 
 // NewUpstream normalizes baseURL to scheme://host[:port] and returns a
 // client bound to it. It rejects a plain-http upstream when the Channel SSO
-// Config scheme is "https" (production must not downgrade to cleartext),
-// and validates the origin against the SSRF protection built from the
-// current fetch_setting. The returned Client never follows redirects
-// (CheckRedirect returns http.ErrUseLastResponse), never uses an
-// environment proxy, and re-validates every resolved IP immediately before
-// dialing it (service.NewProtectedFetchClient; see upstreamHTTPClient
-// below).
+// Config scheme is "https" (production must not downgrade to cleartext)
+// unless the administrator enabled the allow-http-upstream setting, and
+// validates the origin against the SSRF protection built from the current
+// fetch_setting. The returned Client never follows redirects (CheckRedirect
+// returns http.ErrUseLastResponse), never uses an environment proxy, and
+// re-validates every resolved IP immediately before dialing it
+// (service.NewProtectedFetchClient; see upstreamHTTPClient below).
 func NewUpstream(baseURL string) (*Upstream, error) {
 	normalized, err := normalizeUpstreamBaseURL(baseURL)
 	if err != nil {
 		return nil, err
 	}
 	u, _ := url.Parse(normalized)
-	if Current().Scheme == "https" && u.Scheme != "https" {
+	if cfg := Current(); cfg.Scheme == "https" && u.Scheme != "https" && !cfg.AllowHTTPUpstream {
 		return nil, ErrUpstreamNotHTTPS
 	}
 	if err := service.ValidateSSRFProtectedFetchURL(normalized); err != nil {

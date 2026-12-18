@@ -45,6 +45,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { getChannelSSOStatus } from '@/features/channels/sso/api'
 import { createServerError } from '@/lib/server-error-message'
 
@@ -53,6 +54,8 @@ import { FormNavigationGuard } from '../components/form-navigation-guard'
 import {
   SettingsForm,
   SettingsFormGrid,
+  SettingsSwitchContent,
+  SettingsSwitchItem,
 } from '../components/settings-form-layout'
 import { SettingsPageFormActions } from '../components/settings-page-context'
 import { SettingsSection } from '../components/settings-section'
@@ -66,6 +69,7 @@ export type ChannelSSOSettingsValues = {
   'channel_sso.scheme': string
   'channel_sso.session_ttl': string
   'channel_sso.secret': string
+  'channel_sso.allow_http_upstream': string
 }
 
 type ChannelSSOFormValues = {
@@ -73,6 +77,7 @@ type ChannelSSOFormValues = {
   scheme: string
   session_ttl: string
   secret: string
+  allow_http_upstream: boolean
 }
 
 const proxyDomainPattern =
@@ -123,6 +128,7 @@ const createSchema = (t: (key: string) => string) =>
           'The secret must be 32 to 512 characters without surrounding whitespace'
         )
       ),
+    allow_http_upstream: z.boolean(),
   })
 
 type OptionUpdate = { key: string; value: string }
@@ -152,6 +158,8 @@ export function ChannelSSOSection(props: ChannelSSOSectionProps) {
     scheme: props.defaultValues['channel_sso.scheme'],
     session_ttl: props.defaultValues['channel_sso.session_ttl'],
     secret: '',
+    allow_http_upstream:
+      props.defaultValues['channel_sso.allow_http_upstream'] === 'true',
   }
   const form = useForm<ChannelSSOFormValues>({
     resolver: zodResolver(schema),
@@ -203,6 +211,15 @@ export function ChannelSSOSection(props: ChannelSSOSectionProps) {
     }
     if (ttl !== defaults['channel_sso.session_ttl'].trim()) {
       updates.push({ key: 'channel_sso.session_ttl', value: ttl })
+    }
+    if (
+      String(values.allow_http_upstream) !==
+      defaults['channel_sso.allow_http_upstream']
+    ) {
+      updates.push({
+        key: 'channel_sso.allow_http_upstream',
+        value: String(values.allow_http_upstream),
+      })
     }
 
     if (values.secret) {
@@ -326,6 +343,29 @@ export function ChannelSSOSection(props: ChannelSSOSectionProps) {
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='allow_http_upstream'
+                render={({ field }) => (
+                  <SettingsSwitchItem>
+                    <SettingsSwitchContent>
+                      <FormLabel>{t('Allow HTTP upstream')}</FormLabel>
+                      <FormDescription>
+                        {t(
+                          'Accept a plain http upstream console URL while the proxy scheme is https. The upstream username, password, and session are sent unencrypted, so enable it only for a trusted upstream.'
+                        )}
+                      </FormDescription>
+                    </SettingsSwitchContent>
+                    <FormControl>
+                      <Switch
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                  </SettingsSwitchItem>
                 )}
               />
 
