@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/relaykit/match"
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
@@ -85,6 +86,14 @@ func seedHardcodedToolPrices(prices map[string]float64) {
 	prices["web_search:grok*"] = 5
 	prices["x_search_posts"] = 5
 	prices["x_search_profiles"] = 10
+
+	// DeepSeek Search and Fetch APIs, $0.75 per 1,000 successful requests
+	// each (https://api-docs.deepseek.com/quick_start/pricing), for the
+	// searches and page fetches DeepSeek runs server-side for Claude Code and
+	// Codex traffic. /v1/tools/search and /v1/tools/fetch bill through the
+	// deepseek-search and deepseek-fetch model prices instead.
+	prices["deepseek_search"] = 0.75
+	prices["deepseek_fetch"] = 0.75
 }
 
 // ToolPriceSetting is managed by config.GlobalConfig.Register.
@@ -255,7 +264,7 @@ func GetToolPriceForModel(toolName, modelName string) float64 {
 
 	if entries, ok := idx.prefixes[toolName]; ok && modelName != "" {
 		for _, e := range entries {
-			if strings.HasPrefix(modelName, e.prefix) {
+			if match.Prefix.Match(modelName, e.prefix) {
 				return e.price
 			}
 		}

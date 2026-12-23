@@ -80,14 +80,13 @@ func recordRedisRequest(ctx context.Context, rdb *redis.Client, key string, maxC
 }
 
 // Redis限流处理器
-func redisRateLimitHandler(duration int64, totalMaxCount, successMaxCount int) gin.HandlerFunc {
+func redisRateLimitHandler(subject string, duration int64, totalMaxCount, successMaxCount int) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userId := strconv.Itoa(c.GetInt("id"))
 		ctx := context.Background()
 		rdb := common.RDB
 
 		// 1. 检查成功请求数限制
-		successKey := fmt.Sprintf("rateLimit:%s:%s", ModelRequestRateLimitSuccessCountMark, userId)
+		successKey := fmt.Sprintf("rateLimit:%s:%s", ModelRequestRateLimitSuccessCountMark, subject)
 		allowed, err := checkRedisRateLimit(ctx, rdb, successKey, successMaxCount, duration)
 		if err != nil {
 			fmt.Println(common.LogText("failed to check the successful request limit: %s", err.Error()))
@@ -101,7 +100,7 @@ func redisRateLimitHandler(duration int64, totalMaxCount, successMaxCount int) g
 
 		//2.检查总请求数限制并记录总请求（当totalMaxCount为0时会自动跳过，使用令牌桶限流器
 		if totalMaxCount > 0 {
-			totalKey := fmt.Sprintf("rateLimit:%s", userId)
+			totalKey := fmt.Sprintf("rateLimit:%s", subject)
 			// 初始化
 			tb := limiter.New(ctx, rdb)
 			allowed, err = tb.Allow(
@@ -135,18 +134,16 @@ func redisRateLimitHandler(duration int64, totalMaxCount, successMaxCount int) g
 }
 
 // 内存限流处理器
-func memoryRateLimitHandler(duration int64, totalMaxCount, successMaxCount int) gin.HandlerFunc {
+func memoryRateLimitHandler(subject string, duration int64, totalMaxCount, successMaxCount int) gin.HandlerFunc {
 	inMemoryRateLimiter.Init(time.Duration(setting.ModelRequestRateLimitDurationMinutes) * time.Minute)
 
 	return func(c *gin.Context) {
-		userId := strconv.Itoa(c.GetInt("id"))
-		totalKey := ModelRequestRateLimitCountMark + userId
-		successKey := ModelRequestRateLimitSuccessCountMark + userId
+		totalKey := ModelRequestRateLimitCountMark + subject
+		successKey := ModelRequestRateLimitSuccessCountMark + subject
 
 		// 1. 检查总请求数限制（当totalMaxCount为0时跳过）
 		if totalMaxCount > 0 && !inMemoryRateLimiter.Request(totalKey, totalMaxCount, duration) {
-			c.Status(http.StatusTooManyRequests)
-			c.Abort()
+			abortWithOpenAiMessage(c, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitTotalReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": totalMaxCount}))
 			return
 		}
 
@@ -154,7 +151,7 @@ func memoryRateLimitHandler(duration int64, totalMaxCount, successMaxCount int) 
 		if successMaxCount > 0 {
 			reservation = inMemoryRateLimiter.Reserve(successKey, successMaxCount, duration)
 			if reservation == nil {
-				c.AbortWithStatus(http.StatusTooManyRequests)
+				abortWithOpenAiMessage(c, http.StatusTooManyRequests, i18n.T(c, i18n.MsgRateLimitReached, map[string]any{"Minutes": setting.ModelRequestRateLimitDurationMinutes, "Max": successMaxCount}))
 				return
 			}
 			defer reservation.Complete(false)
@@ -184,13 +181,17 @@ func ModelRequestRateLimit() func(c *gin.Context) {
 
 		// 计算限流参数
 		duration := rateLimitDurationSeconds(setting.ModelRequestRateLimitDurationMinutes)
-		totalMaxCount, successMaxCount := resolveModelRequestRateLimit(c)
+		totalMaxCount, successMaxCount, limitGroup := resolveModelRequestRateLimit(c)
+		subject := strconv.Itoa(c.GetInt("id"))
+		if limitGroup != "" {
+			subject += ":" + limitGroup
+		}
 
 		// 根据存储类型选择并执行限流处理器
 		if common.RedisEnabled {
-			redisRateLimitHandler(duration, totalMaxCount, successMaxCount)(c)
+			redisRateLimitHandler(subject, duration, totalMaxCount, successMaxCount)(c)
 		} else {
-			memoryRateLimitHandler(duration, totalMaxCount, successMaxCount)(c)
+			memoryRateLimitHandler(subject, duration, totalMaxCount, successMaxCount)(c)
 		}
 	}
 }
@@ -201,7 +202,7 @@ func ModelRequestRateLimit() func(c *gin.Context) {
 // groups, so the strictest limit among them applies. A token that inherits
 // the global Auto order keeps the limits configured for "auto". A limit of 0
 // means unlimited.
-func resolveModelRequestRateLimit(c *gin.Context) (totalMaxCount, successMaxCount int) {
+func resolveModelRequestRateLimit(c *gin.Context) (totalMaxCount, successMaxCount int, limitGroup string) {
 	userGroup := common.GetContextKeyString(c, constant.ContextKeyUserGroup)
 	group := common.GetContextKeyString(c, constant.ContextKeyTokenGroup)
 	if group == "" {
@@ -217,6 +218,10 @@ func resolveModelRequestRateLimit(c *gin.Context) (totalMaxCount, successMaxCoun
 		total, success := setting.ModelRequestRateLimitCount, setting.ModelRequestRateLimitSuccessCount
 		if groupTotal, groupSuccess, found := setting.GetGroupRateLimit(g); found {
 			total, success = groupTotal, groupSuccess
+			// Ordered lists keep one strict per-user budget, not a new bucket per list.
+			if len(groups) == 1 {
+				limitGroup = g
+			}
 		}
 		if i == 0 {
 			totalMaxCount, successMaxCount = total, success
@@ -225,7 +230,7 @@ func resolveModelRequestRateLimit(c *gin.Context) (totalMaxCount, successMaxCoun
 		totalMaxCount = stricterRateLimit(totalMaxCount, total)
 		successMaxCount = stricterRateLimit(successMaxCount, success)
 	}
-	return totalMaxCount, successMaxCount
+	return totalMaxCount, successMaxCount, limitGroup
 }
 
 // stricterRateLimit picks the lower of two request limits, where 0 is unlimited.

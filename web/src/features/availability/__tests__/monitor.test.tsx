@@ -92,7 +92,8 @@ test('switching dimensions opens the new first entry, updates the worst status a
     if (url.endsWith('/rpm')) {
       return { data: { success: true, data: { rpm: 1234 } } }
     }
-    const models = config?.params.dimension === 'model'
+    const params = config?.params as { dimension?: string } | undefined
+    const models = params?.dimension === 'model'
     const entities = models
       ? [entity('model-A', 99)]
       : [entity('default', 98), entity('vip', 94)]

@@ -296,14 +296,25 @@ func (a *TaskAdaptor) persistGroupID(newGroupID string) {
 			"asset library: cannot write group_id into channel %d settings: %v", a.channelId, err))
 		return
 	}
-	ch.OtherSettings = updated
-
-	if err := ch.Save(); err != nil {
+	// Do not overwrite settings edited while the asset group was being created.
+	result := model.DB.Model(&model.Channel{}).Where("id = ?", ch.Id)
+	if ch.OtherSettings == "" {
+		result = result.Where("settings IS NULL OR settings = ?", "")
+	} else {
+		result = result.Where("settings = ?", ch.OtherSettings)
+	}
+	result = result.Update("settings", updated)
+	if err := result.Error; err != nil {
 		logger.LogWarn(context.Background(), fmt.Sprintf(
 			"asset library: failed to persist new group_id for channel %d: %v", a.channelId, err))
 		return
 	}
 
+	if result.RowsAffected == 0 {
+		return
+	}
+	model.BumpSyncTopic(model.SyncTopicChannels)
+	ch.OtherSettings = updated
 	// Also update the in-memory cache so the next in-process request picks up
 	// the new group id without a DB round-trip.  CacheUpdateChannel replaces
 	// the whole *Channel pointer, so we pass the full struct we just saved.

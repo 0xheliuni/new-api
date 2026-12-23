@@ -17,9 +17,8 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 
+	"github.com/MoeForge/moego/ojson"
 	"github.com/gin-gonic/gin"
-	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 // OpenaiImageHandler handles non-streaming OpenAI image responses
@@ -64,7 +63,7 @@ func OpenaiImageHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.
 // bill nothing. A zero result leaves the requested quantity in place because
 // UpdateImageCount ignores non-positive counts.
 func openaiImageResponseCount(responseBody []byte) int64 {
-	data := gjson.GetBytes(responseBody, "data")
+	data := ojson.GetBytesNoCopy(responseBody, "data")
 	if data.IsObject() {
 		if openaiImageDataHasField(data, "url") || openaiImageDataHasField(data, "b64_json") {
 			return 1
@@ -75,7 +74,7 @@ func openaiImageResponseCount(responseBody []byte) int64 {
 		return 0
 	}
 	var urls, b64s int64
-	data.ForEach(func(_, item gjson.Result) bool {
+	data.ForEach(func(_, item ojson.Result) bool {
 		if openaiImageDataHasField(item, "url") {
 			urls++
 		}
@@ -89,9 +88,9 @@ func openaiImageResponseCount(responseBody []byte) int64 {
 
 // openaiImageDataHasField reports whether an image data entry carries a
 // non-empty string value for field.
-func openaiImageDataHasField(item gjson.Result, field string) bool {
+func openaiImageDataHasField(item ojson.Result, field string) bool {
 	value := item.Get(field)
-	return value.Type == gjson.String && value.Raw != `""`
+	return value.Type == ojson.String && value.Raw != `""`
 }
 
 // captureImageSvgUsage keeps svg_usage, the SVG author model's token usage, for
@@ -100,7 +99,7 @@ func captureImageSvgUsage(c *gin.Context, info *relaycommon.RelayInfo, responseB
 	if info == nil {
 		return
 	}
-	raw := gjson.GetBytes(responseBody, "svg_usage")
+	raw := ojson.GetBytes(responseBody, "svg_usage")
 	if !raw.IsObject() {
 		return
 	}
@@ -306,7 +305,7 @@ func openaiImageJSONAsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo,
 	helper.SetEventStreamHeaders(c)
 	c.Status(http.StatusOK)
 
-	created := gjson.GetBytes(responseBody, "created").Int()
+	created := ojson.GetBytes(responseBody, "created").Int()
 	if created == 0 {
 		created = time.Now().Unix()
 	}
@@ -323,44 +322,37 @@ func openaiImageJSONAsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo,
 		}
 	}
 
-	// gjson.Result.Array returns the element list for an array and a single
-	// element for an object-shaped data, keeping document-relative indexes so
-	// the zero-copy field forwarding below stays valid for both shapes.
-	// Entries without url or b64_json carry no image and are not forwarded.
+	// ojson.Result.Array returns the element list for an array and a single
+	// element for an object-shaped data. The results share memory with
+	// responseBody, which stays unchanged here, so the fields are forwarded
+	// without copying. Entries without url or b64_json carry no image and are
+	// not forwarded.
 	emitted := 0
-	for _, image := range gjson.GetBytes(responseBody, "data").Array() {
+	for _, image := range ojson.GetBytesNoCopy(responseBody, "data").Array() {
 		if !openaiImageDataHasField(image, "url") && !openaiImageDataHasField(image, "b64_json") {
 			continue
 		}
-		payload := []byte(`{"type":"image_generation.completed"}`)
-		payload, err = sjson.SetBytes(payload, "created_at", created)
-		if err != nil {
+		payload := ojson.NewDocString(`{"type":"image_generation.completed"}`)
+		if err := payload.Set("created_at", created); err != nil {
 			return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 		}
 		if validUsage {
-			payload, err = sjson.SetRawBytes(payload, "usage", usageJSON)
-			if err != nil {
+			if err := payload.SetRawBytes("usage", usageJSON); err != nil {
 				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 			}
 		}
-		// b64_json goes last: every sjson.Set* reallocates the whole payload,
-		// so inserting the large blob after all small fields avoids re-copying
-		// multi-MB buffers.
+		// The event keeps its field order with b64_json last. The Doc writes
+		// the event once, so the large blob is copied only into the output.
 		for _, field := range []string{"url", "revised_prompt", "b64_json"} {
 			value := image.Get(field)
-			if value.Type != gjson.String || value.Raw == `""` {
+			if value.Type != ojson.String || value.Raw == `""` {
 				continue
 			}
-			raw := []byte(value.Raw)
-			if value.Index > 0 {
-				raw = responseBody[value.Index : value.Index+len(value.Raw)]
-			}
-			payload, err = sjson.SetRawBytes(payload, field, raw)
-			if err != nil {
+			if err := payload.SetRaw(field, value.Raw); err != nil {
 				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 			}
 		}
-		if writeErr := helper.ResponseChunkData(c, dto.ResponsesStreamResponse{Type: "image_generation.completed"}, string(payload)); writeErr != nil {
+		if writeErr := helper.ResponseChunkData(c, dto.ResponsesStreamResponse{Type: "image_generation.completed"}, payload.String()); writeErr != nil {
 			if info != nil && info.StreamStatus != nil {
 				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, writeErr)
 			}
@@ -398,7 +390,7 @@ func sampleImagePayload(info *relaycommon.RelayInfo, responseBody []byte) {
 	}
 	// SynthID reads only raster PNG, JPEG and WebP images, so sampling an SVG
 	// or GIF would only record a detection error.
-	format := gjson.GetBytes(responseBody, "output_format").String()
+	format := ojson.GetBytes(responseBody, "output_format").String()
 	if request, ok := info.Request.(*dto.ImageRequest); ok && format == "" && len(request.OutputFormat) > 0 {
 		_ = common.Unmarshal(request.OutputFormat, &format)
 	}
@@ -407,28 +399,28 @@ func sampleImagePayload(info *relaycommon.RelayInfo, responseBody []byte) {
 	}
 	const maxBytes = 10 * 1024 * 1024
 
-	captureItem := func(item gjson.Result) bool {
-		if b64 := item.Get("b64_json"); b64.Type == gjson.String && b64.Raw != `""` {
+	captureItem := func(item ojson.Result) bool {
+		if b64 := item.Get("b64_json"); b64.Type == ojson.String && b64.Raw != `""` {
 			decoded, err := base64.StdEncoding.DecodeString(b64.Str)
 			if err == nil && len(decoded) <= maxBytes {
 				info.SampledImageBytes = decoded
 			}
 			return false
 		}
-		if u := item.Get("url"); u.Type == gjson.String && u.Raw != `""` {
+		if u := item.Get("url"); u.Type == ojson.String && u.Raw != `""` {
 			info.SampledImageURL = u.Str
 			return false
 		}
 		return true
 	}
 
-	data := gjson.GetBytes(responseBody, "data")
+	data := ojson.GetBytes(responseBody, "data")
 	if data.IsObject() {
 		captureItem(data)
 		return
 	}
 	if data.IsArray() {
-		data.ForEach(func(_, item gjson.Result) bool {
+		data.ForEach(func(_, item ojson.Result) bool {
 			return captureItem(item)
 		})
 	}

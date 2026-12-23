@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { ChevronDownIcon } from 'lucide-react'
 import * as React from 'react'
-import { enUS, fr, ja, ru, vi, zhCN } from 'react-day-picker/locale'
+import { enUS, fr, ja, ru, vi, zhCN, zhTW } from 'react-day-picker/locale'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -29,13 +29,15 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import { formatTimeValue, parseTimeValue } from './datetime-picker-time'
 import dayjs from '@/lib/dayjs'
 import { cn } from '@/lib/utils'
 
+import { formatTimeValue, parseTimeValue } from './datetime-picker-time'
+
 const calendarLocales = {
   en: enUS,
-  zh: zhCN,
+  zhCN,
+  zhTW,
   fr,
   ru,
   ja,
@@ -49,7 +51,7 @@ interface DateTimePickerProps {
   className?: string
   /** Lands on the date trigger so a sibling `<Label htmlFor>` can point at it. */
   id?: string
-  /** 显示并保留秒(`<input type='time' step={1}>`)。默认 false,既有调用点行为不变。 */
+  /** 显示并保留秒(`<input type='time' step={1}>`)。默认保留秒。 */
   withSeconds?: boolean
 }
 
@@ -59,7 +61,7 @@ export function DateTimePicker({
   placeholder,
   className,
   id,
-  withSeconds = false,
+  withSeconds = true,
 }: DateTimePickerProps) {
   const { t, i18n } = useTranslation()
   const placeholderText = placeholder ?? t('Select date')
@@ -99,6 +101,9 @@ export function DateTimePicker({
 
   const handleTimeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newTime = e.target.value
+    // The browser reports an emptied or half-cleared field as ''. Keep the
+    // current time: the field shows it again and no invalid date goes out.
+    if (!newTime) return
     setTime(newTime)
 
     if (date) {
@@ -153,6 +158,7 @@ export function DateTimePicker({
         type='time'
         step={withSeconds ? 1 : undefined}
         value={time}
+        aria-label={t('Time')}
         onChange={handleTimeChange}
         className={cn(
           'appearance-none [&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-calendar-picker-indicator]:appearance-none',
@@ -167,7 +173,7 @@ export function DateTimePicker({
           size='icon'
           onClick={handleClear}
           className='shrink-0'
-          aria-label='Clear'
+          aria-label={t('Clear')}
         >
           <span aria-hidden='true'>✕</span>
         </Button>

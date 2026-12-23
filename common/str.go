@@ -163,8 +163,15 @@ func MaskEmail(email string) string {
 
 // MaskSensitiveInfo moved to the conversion kit (kitutil) because the types
 // package error formatting depends on it; host callers keep this name.
-func MaskSensitiveInfo(str string) string {
-	return kitutil.MaskSensitiveInfo(str)
+func MaskSensitiveInfo(str string, upstreamURLs ...string) string {
+	return kitutil.MaskSensitiveInfo(str, upstreamURLs...)
+}
+
+// Task errors may mention media hosts other than the channel base URL.
+var taskErrorURL = regexp.MustCompile(`(?i)(?:https?|wss?)://[^\s"<>{}]+`)
+
+func MaskTaskError(text string, upstreamURLs ...string) string {
+	return taskErrorURL.ReplaceAllString(MaskSensitiveInfo(text, upstreamURLs...), "***")
 }
 
 // upstreamRequestIdRe 匹配上游报错文本中的 "Request ID: xxx"（大小写变体均可）。

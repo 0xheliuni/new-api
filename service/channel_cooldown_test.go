@@ -236,19 +236,11 @@ func TestChannelCooldownLimit(t *testing.T) {
 		clock := setupChannelCooldownTest(t, options, cooldownTestChannel(401, 0, 10))
 		// DisableChannel runs in the background and notifies the root user as
 		// its last step; the notice limit counter shows that it finished.
-		root := model.GetRootUser()
+		var root model.User
+		require.NoError(t, model.DB.Where("username = ?", "cooldown-root").First(&root).Error)
 		notifyType := formatNotifyType(401, common.ChannelStatusAutoDisabled)
-		noticeKeys := func() []string {
-			return []string{
-				fmt.Sprintf("%d:%s:%s", root.Id, notifyType, time.Now().Format("2006010215")),
-				fmt.Sprintf("%d:%s:%s", root.Id, notifyType, time.Now().Add(-time.Hour).Format("2006010215")),
-			}
-		}
-		t.Cleanup(func() {
-			for _, key := range noticeKeys() {
-				notifyLimitStore.Delete(key)
-			}
-		})
+		noticeKey := fmt.Sprintf("%d:%s", root.Id, notifyType)
+		t.Cleanup(func() { notifyLimitStore.Delete(noticeKey) })
 		channel := types.ChannelError{ChannelId: 401, ChannelName: "channel-401", AutoBan: true}
 		RecordChannelCooldownFailure(cooldownAttempt(401), channel, limited)
 		clock.now = clock.now.Add(31 * time.Second)
@@ -258,12 +250,8 @@ func TestChannelCooldownLimit(t *testing.T) {
 		assert.Equal(t, "cooldown_disable_requested", event.Decision.Reason)
 		assert.Equal(t, 2, event.CooldownCount)
 		require.Eventually(t, func() bool {
-			for _, key := range noticeKeys() {
-				if _, ok := notifyLimitStore.Load(key); ok {
-					return true
-				}
-			}
-			return false
+			_, ok := notifyLimitStore.Load(noticeKey)
+			return ok
 		}, 5*time.Second, 20*time.Millisecond)
 		require.Eventually(t, func() bool {
 			stored, err := model.GetChannelById(401, false)

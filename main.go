@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/pkg/wsmanager"
 	"github.com/QuantumNous/new-api/relay"
+	"github.com/QuantumNous/new-api/relay/requestplugin"
 	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 	"github.com/QuantumNous/new-api/router"
 	"github.com/QuantumNous/new-api/service"
@@ -70,6 +73,7 @@ func main() {
 		return
 	}
 
+	defer logger.CloseLogFile()
 	common.SysLog(common.LogText("New API %s started", common.Version))
 	if os.Getenv("GIN_MODE") != "debug" {
 		gin.SetMode(gin.ReleaseMode)
@@ -118,6 +122,34 @@ func main() {
 	// endpoint inference can read cached route settings on first request.
 	model.GetPricing()
 
+	// The first plugin sync finishes before the server accepts requests, so no
+	// request runs without the uploaded plugins.
+	controller.SyncTaskPluginsOnce()
+
+	// Every node reloads a topic within seconds of a write to it on any node.
+	// The periodic reloads below stay for writes that do not bump a topic.
+	service.RegisterSyncTopic(model.SyncTopicOptions, func(context.Context) error { return model.LoadOptionsFromDatabase() })
+	if common.MemoryCacheEnabled || common.IsMasterNode {
+		service.RegisterSyncTopic(model.SyncTopicChannels, func(ctx context.Context) error {
+			if common.MemoryCacheEnabled {
+				model.InitChannelCache()
+			}
+			return service.ScanScheduledPlugins(ctx)
+		})
+	}
+	service.RegisterSyncTopic(model.SyncTopicAuthz, func(context.Context) error { return authz.ReloadPolicy() })
+	service.RegisterSyncTopic(model.SyncTopicPlugins, controller.SyncTaskPluginsOnceContext)
+	service.RegisterSyncTopic(model.SyncTopicOAuthProviders, func(context.Context) error { return oauth.LoadCustomProviders() })
+	service.RegisterSyncTopic(model.SyncTopicModels, func(context.Context) error {
+		model.RefreshPricing()
+		return nil
+	})
+	if !common.RedisEnabled {
+		// With Redis every node shares the plan cache.
+		service.RegisterSyncTopic(model.SyncTopicSubscriptionPlans, func(context.Context) error { return model.PurgeSubscriptionPlanCache() })
+	}
+	service.StartNodeSync()
+
 	// 热更新配置
 	go model.SyncOptions(common.SyncFrequency)
 	go controller.SyncTaskPlugins()
@@ -128,16 +160,19 @@ func main() {
 	// 数据看板
 	go model.UpdateQuotaData()
 
+	// CHANNEL_UPDATE_FREQUENCY schedules the update of all balances, a system
+	// task registered below.
 	if os.Getenv("CHANNEL_UPDATE_FREQUENCY") != "" {
-		frequency, err := strconv.Atoi(os.Getenv("CHANNEL_UPDATE_FREQUENCY"))
-		if err != nil {
+		if _, err := strconv.Atoi(os.Getenv("CHANNEL_UPDATE_FREQUENCY")); err != nil {
 			common.FatalLog(common.LogText("failed to parse CHANNEL_UPDATE_FREQUENCY: %s", err.Error()))
 		}
-		go controller.AutomaticallyUpdateChannels(frequency)
 	}
 
 	// Codex credential auto-refresh check every 10 minutes, refresh when expires within 1 day
 	service.StartCodexCredentialAutoRefreshTask()
+
+	// Plugin credential refresh before expiry, on the master node every minute
+	service.StartPluginCredentialRefreshTask()
 
 	// Subscription quota reset task (daily/weekly/monthly/custom)
 	service.StartSubscriptionQuotaResetTask()
@@ -156,24 +191,33 @@ func main() {
 		}
 		return a
 	}
+	service.ReportTaskFunc = requestplugin.ReportTask
 
-	// Register the periodic channel test, upstream model update, and async task
-	// polling (Midjourney / Suno / video) jobs as scheduled system tasks
+	// Register the periodic channel test, balance update, upstream model update,
+	// and async task polling (Midjourney / Suno / video) jobs as scheduled system tasks
 	// (DB-lease dedup across masters + run history), then start the runner that
 	// schedules and executes them. Master-only execution and the UpdateTask
 	// switch are enforced inside the runner and each handler's Enabled().
 	controller.RegisterScheduledSystemTasks()
 	service.StartSystemTaskRunner()
 
-	if os.Getenv("BATCH_UPDATE_ENABLED") == "true" {
-		common.BatchUpdateEnabled = true
+	shutdown := accountingShutdown{
+		stopTasks:   service.StopSystemTaskRunner,
+		waitEmails:  controller.WaitForAccountEmails,
+		waitRefunds: service.WaitBillingRefunds,
+	}
+	if common.BatchUpdateEnabled {
 		common.SysLog(common.LogText("batch update enabled with interval %ss", strconv.Itoa(common.BatchUpdateInterval)))
-		model.InitBatchUpdater()
+		ctx, cancel := context.WithCancel(context.Background())
+		shutdown.stopUpdater = cancel
+		shutdown.updaterDone = model.InitBatchUpdater(ctx)
+		shutdown.flush = model.FlushBatchUpdate
 	}
 
+	host := os.Getenv("HOST")
 	if os.Getenv("ENABLE_PPROF") == "true" {
 		gopool.Go(func() {
-			log.Println(http.ListenAndServe("0.0.0.0:8005", nil))
+			log.Println(http.ListenAndServe(net.JoinHostPort(host, "8005"), nil))
 		})
 		go common.Monitor()
 		common.SysLog(common.LogText("pprof enabled"))
@@ -190,15 +234,7 @@ func main() {
 		common.FatalLog(common.LogText("failed to configure trusted proxies: %s", err.Error()))
 		return
 	}
-	server.Use(gin.CustomRecovery(func(c *gin.Context, err any) {
-		common.SysLog(common.LogText("panic detected: %v", err))
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": gin.H{
-				"message": fmt.Sprintf("Panic detected, error: %v. Please submit a issue here: https://github.com/Calcium-Ion/new-api", err),
-				"type":    "new_api_panic",
-			},
-		})
-	}))
+	server.Use(middleware.PanicRecover())
 	// This will cause SSE not to work!!!
 	//server.Use(gzip.Gzip(gzip.DefaultCompression))
 	server.Use(middleware.RequestId())
@@ -220,11 +256,14 @@ func main() {
 		port = strconv.Itoa(*common.Port)
 	}
 
+	handlers := &httpAccountingDrain{handler: channelsso.WrapHandler(server)}
+	shutdown.drainHandlers = handlers.Drain
 	srv := &http.Server{
-		Addr: ":" + port,
-		// Channel SSO proxy subdomains are served outside gin entirely;
-		// every other host reaches the gin engine unchanged.
-		Handler: channelsso.WrapHandler(server),
+		Addr:    net.JoinHostPort(host, port),
+		Handler: handlers,
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			return context.WithValue(ctx, httpConnectionContextKey{}, conn)
+		},
 	}
 
 	go func() {
@@ -235,7 +274,7 @@ func main() {
 
 	time.Sleep(100 * time.Millisecond)
 
-	common.LogStartupSuccess(startTime, port)
+	common.LogStartupSuccess(startTime, host, port)
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
@@ -249,11 +288,129 @@ func main() {
 	if err := srv.Shutdown(ctx); err != nil {
 		common.SysError(common.LogText("server forced to shutdown: %v", err))
 	}
+	// Allow container stop grace for HTTP/SSE plus 15s for producers, 5s for
+	// submitted work and the periodic writer, and 30s for final persistence.
+	err = shutdownAccounting(shutdown, 15*time.Second, 5*time.Second, 30*time.Second)
 	// 内存中的看板数据保存入库，避免重启丢失未落库数据 (issue #5679)
 	if common.DataExportEnabled {
 		model.SaveQuotaDataCache()
 	}
-	common.SysLog(common.LogText("server exited"))
+	if err != nil {
+		common.SysError(common.LogText("server exited with incomplete accounting drain: %v", err))
+	} else {
+		common.SysLog(common.LogText("server exited"))
+	}
+}
+
+type httpConnectionContextKey struct{}
+
+// Shutdown does not wait for hijacked connections. Track handlers until their
+// deferred settlements finish, passing the original ResponseWriter through.
+type httpAccountingDrain struct {
+	handler     http.Handler
+	mu          sync.Mutex
+	connections map[net.Conn]int
+	done        chan struct{}
+}
+
+func (d *httpAccountingDrain) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	conn, _ := r.Context().Value(httpConnectionContextKey{}).(net.Conn)
+	d.mu.Lock()
+	if d.done != nil {
+		d.mu.Unlock()
+		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
+		return
+	}
+	if d.connections == nil {
+		d.connections = make(map[net.Conn]int)
+	}
+	d.connections[conn]++
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		d.connections[conn]--
+		if d.connections[conn] == 0 {
+			delete(d.connections, conn)
+		}
+		if d.done != nil && len(d.connections) == 0 {
+			close(d.done)
+		}
+	}()
+	d.handler.ServeHTTP(w, r)
+}
+
+func (d *httpAccountingDrain) Drain(ctx context.Context) error {
+	d.mu.Lock()
+	var connections []net.Conn
+	if d.done == nil {
+		d.done = make(chan struct{})
+		if len(d.connections) == 0 {
+			close(d.done)
+		}
+		for conn := range d.connections {
+			if conn != nil {
+				connections = append(connections, conn)
+			}
+		}
+	}
+	done := d.done
+	d.mu.Unlock()
+	for _, conn := range connections {
+		_ = conn.Close()
+	}
+	return common.WaitForShutdown(ctx, done)
+}
+
+type accountingShutdown struct {
+	drainHandlers, stopTasks func(context.Context) error
+	waitEmails, waitRefunds  func(context.Context) error
+	stopUpdater              context.CancelFunc
+	updaterDone              <-chan struct{}
+	flush                    func(context.Context) error
+}
+
+// A stuck WebSocket must not delay cancellation of the task runner or consume
+// the deadline for already submitted work. Always reserve a fresh SQL window.
+func shutdownAccounting(s accountingShutdown, producerTimeout, workerTimeout, persistTimeout time.Duration) error {
+	producers, cancelProducers := context.WithTimeout(context.Background(), producerTimeout)
+	var wg sync.WaitGroup
+	var tasksErr, emailsErr, refundsErr, updaterErr, flushErr error
+	wg.Go(func() { tasksErr = s.stopTasks(producers) })
+	handlersErr := s.drainHandlers(producers)
+	wg.Wait()
+	cancelProducers()
+
+	workers, cancelWorkers := context.WithTimeout(context.Background(), workerTimeout)
+	wg.Go(func() { emailsErr = s.waitEmails(workers) })
+	wg.Go(func() { refundsErr = s.waitRefunds(workers) })
+	if s.stopUpdater != nil {
+		s.stopUpdater()
+		updaterErr = common.WaitForShutdown(workers, s.updaterDone)
+	}
+	wg.Wait()
+	cancelWorkers()
+
+	if s.flush != nil {
+		persist, cancel := context.WithTimeout(context.Background(), persistTimeout)
+		flushErr = s.flush(persist)
+		cancel()
+	}
+
+	var errs []error
+	for _, stage := range []struct {
+		name string
+		err  error
+	}{
+		{"HTTP handlers", handlersErr}, {"system tasks", tasksErr},
+		{"account emails", emailsErr}, {"billing refunds", refundsErr},
+		{"batch updater", updaterErr}, {"batch flush", flushErr},
+	} {
+		if stage.err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", stage.name, stage.err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func InjectUmamiAnalytics() {
@@ -331,9 +488,15 @@ func InitResources() error {
 		common.FatalLog(common.LogText("failed to initialize database: %s", err.Error()))
 		return err
 	}
+	// Before the loads below: a write made while they run is reloaded later.
+	service.ReadStartupSyncRevisions()
 	if err = authz.Init(model.DB); err != nil {
 		common.FatalLog(common.LogText("failed to initialize authorization: %s", err.Error()))
 		return err
+	}
+	if common.IsMasterNode {
+		// The master rewrote the built-in role policies.
+		model.BumpSyncTopic(model.SyncTopicAuthz)
 	}
 	if common.PasswordLoginEncryptionEnabled {
 		if err = model.InitPasswordEncryption(); err != nil {
@@ -349,6 +512,9 @@ func InitResources() error {
 		if err := model.MigrateRetiredFrontendOptions(); err != nil {
 			common.SysError(common.LogText("failed to migrate retired frontend options: %s", err.Error()))
 		}
+		if err := model.MigrateSensitiveWords(); err != nil {
+			common.SysError(common.LogText("failed to migrate sensitive words: %s", err.Error()))
+		}
 	}
 	model.InitOptionMap()
 
@@ -359,6 +525,11 @@ func InitResources() error {
 	err = model.InitLogDB()
 	if err != nil {
 		return err
+	}
+
+	// The asynchronous backfill needs both databases and the initialized option map.
+	if common.IsMasterNode {
+		model.BackfillSeedanceTaskLogs()
 	}
 
 	// Initialize Redis
@@ -388,6 +559,8 @@ func InitResources() error {
 	if err != nil {
 		common.SysError(common.LogText("failed to load custom OAuth providers: %s", err.Error()))
 		// Don't return error, custom OAuth is not critical
+		// The node sync loads them again on its first tick.
+		service.SyncTopicLoadFailed(model.SyncTopicOAuthProviders, err)
 	}
 
 	service.StartAuthArtifactCleanup()

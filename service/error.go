@@ -21,7 +21,7 @@ import (
 func MidjourneyErrorWrapper(code int, desc string) *taskdto.MidjourneyResponse {
 	return &taskdto.MidjourneyResponse{
 		Code:        code,
-		Description: desc,
+		Description: common.PublicErrorText(desc),
 	}
 }
 
@@ -60,7 +60,7 @@ func MidjourneyErrorWithStatusCodeWrapper(code int, desc string, statusCode int)
 //}
 
 func ClaudeErrorWrapper(err error, code string, statusCode int) *dto.ClaudeErrorWithStatusCode {
-	text := err.Error()
+	text := common.PublicError(err).Error()
 	lowerText := strings.ToLower(text)
 	if !strings.HasPrefix(lowerText, "get file base64 from url") {
 		if strings.Contains(lowerText, "post") || strings.Contains(lowerText, "dial") || strings.Contains(lowerText, "http") {
@@ -206,14 +206,14 @@ const taskUpstreamBodyPreviewLimit = 512
 // 全部过 MaskSensitiveInfo 脱敏。上游 401/403 属渠道凭证问题，不透传给客户
 // （避免误导客户排查自己的 key，也避免泄露渠道侧信息），改写为 503 + 固定提示，
 // 让重试逻辑照常换渠道。
-func TaskErrorFromUpstreamBody(statusCode int, body []byte) *taskdto.TaskError {
+func TaskErrorFromUpstreamBody(statusCode int, body []byte, upstreamURLs ...string) *taskdto.TaskError {
 	if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden {
 		msg := "上游渠道认证失败，请联系管理员"
 		return &taskdto.TaskError{
 			Code:       "upstream_auth_failed",
 			Message:    msg,
 			StatusCode: http.StatusServiceUnavailable,
-			Error:      fmt.Errorf("upstream auth failed with status %d, body: %s", statusCode, common.LocalLogPreview(string(body))),
+			Error:      fmt.Errorf("upstream auth failed with status %d", statusCode),
 		}
 	}
 
@@ -231,13 +231,14 @@ func TaskErrorFromUpstreamBody(statusCode int, body []byte) *taskdto.TaskError {
 		}
 	}
 	if message == "" {
+		code = "fail_to_fetch_task"
 		// 非 JSON 或无可读字段：截断后作为 message 兜底。
 		message = string(body)
 		if len(message) > taskUpstreamBodyPreviewLimit {
 			message = message[:taskUpstreamBodyPreviewLimit] + "..."
 		}
 	}
-	message = common.MaskSensitiveInfo(message)
+	message = common.MaskTaskError(message, upstreamURLs...)
 
 	return &taskdto.TaskError{
 		Code:       code,
@@ -247,13 +248,15 @@ func TaskErrorFromUpstreamBody(statusCode int, body []byte) *taskdto.TaskError {
 	}
 }
 
-func TaskErrorWrapper(err error, code string, statusCode int) *taskdto.TaskError {
-	text := err.Error()
-	lowerText := strings.ToLower(text)
+// TaskErrorWrapper masks the upstream addresses of the task channel in network
+// errors; see common.MaskSensitiveInfo.
+func TaskErrorWrapper(err error, code string, statusCode int, upstreamURLs ...string) *taskdto.TaskError {
+	text := common.PublicError(err).Error()
+	lowerText := strings.ToLower(err.Error())
 	if strings.Contains(lowerText, "post") || strings.Contains(lowerText, "dial") || strings.Contains(lowerText, "http") {
-		common.SysLog(common.LogText("error: %s", text))
+		common.SysLog(common.LogText("error: %s", common.MaskSensitiveInfo(err.Error(), upstreamURLs...)))
 		//text = "请求上游地址失败"
-		text = common.MaskSensitiveInfo(text)
+		text = common.MaskSensitiveInfo(text, upstreamURLs...)
 	}
 	//避免暴露内部错误
 	taskError := &taskdto.TaskError{
@@ -273,7 +276,7 @@ func TaskErrorFromAPIError(apiErr *types.NewAPIError) *taskdto.TaskError {
 	}
 	return &taskdto.TaskError{
 		Code:       string(apiErr.GetErrorCode()),
-		Message:    apiErr.Err.Error(),
+		Message:    common.PublicError(apiErr.Err).Error(),
 		StatusCode: apiErr.StatusCode,
 		Error:      apiErr.Err,
 	}

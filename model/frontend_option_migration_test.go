@@ -53,7 +53,7 @@ func TestMigrateRetiredFrontendOptionsMigratesValidValuesIdempotently(t *testing
 	require.NoError(t, db.Create(&legacy).Error)
 
 	require.NoError(t, MigrateRetiredFrontendOptions())
-	assert.Equal(t, "default", requireOptionValue(t, db, retiredThemeOptionKey))
+	assert.Equal(t, "classic", requireOptionValue(t, db, retiredThemeOptionKey))
 	assert.JSONEq(t, legacy[1].Value, requireOptionValue(t, db, "console_setting.api_info"))
 	assert.Equal(t, legacy[2].Value, requireOptionValue(t, db, "console_setting.announcements"))
 	assert.JSONEq(t, `[{"question":"Question","answer":"Answer"}]`, requireOptionValue(t, db, "console_setting.faq"))
@@ -167,7 +167,7 @@ func TestMigrateRetiredFrontendOptionsKeepsEmptyAuthoritativeTargets(t *testing.
 	}
 }
 
-func TestRetiredThemeOptionIsPersistedButNotPublished(t *testing.T) {
+func TestFrontendThemeIsPersistedAndPublished(t *testing.T) {
 	db := useFrontendOptionMigrationDB(t)
 	previousMap := common.OptionMap
 	t.Cleanup(func() { common.OptionMap = previousMap })
@@ -175,6 +175,5 @@ func TestRetiredThemeOptionIsPersistedButNotPublished(t *testing.T) {
 
 	require.NoError(t, UpdateOption(retiredThemeOptionKey, "default"))
 	assert.Equal(t, "default", requireOptionValue(t, db, retiredThemeOptionKey))
-	_, published := common.OptionMap[retiredThemeOptionKey]
-	assert.False(t, published)
+	assert.Equal(t, "default", common.OptionMap[retiredThemeOptionKey])
 }

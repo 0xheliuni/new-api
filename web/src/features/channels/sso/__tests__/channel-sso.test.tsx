@@ -226,7 +226,7 @@ it('leaves the password field empty when a password is already saved, and keeps 
   // The password field must be the shared PasswordInput, not a bare
   // <input type="password">, per the component-reuse rule.
   expect(
-    screen.getByRole('button', { name: 'Toggle password visibility' })
+    screen.getByRole('button', { name: 'Show password' })
   ).toBeInTheDocument()
 
   const usernameInput = screen.getByLabelText('Username')

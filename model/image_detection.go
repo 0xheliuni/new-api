@@ -423,6 +423,28 @@ func GetExpiredRetainedImages(cutoff int64, keep, limit int) ([]*ImageDetectionR
 	return append(expired, overflow...), nil
 }
 
+// TaskDetectionStatuses returns only the drawing log indicators for an image
+// page. The persisted result snapshots must never be returned by task lists.
+func TaskDetectionStatuses(ids []int64) (map[int64]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	var images []Task
+	if err := DB.Select("id", "data").Where("id IN ?", ids).Find(&images).Error; err != nil {
+		return nil, err
+	}
+	statuses := make(map[int64]string, len(images))
+	for _, image := range images {
+		var result struct {
+			Status string `json:"detection_status"`
+		}
+		if common.Unmarshal(image.Data, &result) == nil {
+			statuses[image.ID] = result.Status
+		}
+	}
+	return statuses, nil
+}
+
 // SetTaskDetectionStatus merges a detection status (and optional summary) into
 // the openai_image Task's Data JSON so the drawing log can show it. The Task's
 // Data column already carries prompt/size/urls; this adds detection_status and

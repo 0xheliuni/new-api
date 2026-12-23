@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,6 +21,7 @@ import (
 func billingAccountTestDB(t *testing.T) {
 	t.Helper()
 	costIntegrationDB(t)
+	require.NoError(t, authz.Init(model.DB))
 	require.NoError(t, model.MigrateAuditLogs())
 	for i, user := range []model.User{
 		{Username: "operator", Role: common.RoleAdminUser},

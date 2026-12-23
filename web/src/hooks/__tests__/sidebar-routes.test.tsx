@@ -83,9 +83,10 @@ describe('sidebar navigation targets', () => {
         if (item.url) return [String(item.url)]
         return (item.items ?? []).map((subItem) => String(subItem.url))
       })
-    const unmatched = urls.filter(
-      (url) => router.getMatchedRoutes(url).foundRoute === undefined
-    )
+    const unmatched = urls.filter((url) => {
+      const [, , foundRoute] = router.getMatchedRoutes(url)
+      return foundRoute === undefined
+    })
 
     expect(unmatched).toEqual([])
   })

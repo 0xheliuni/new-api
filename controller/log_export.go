@@ -771,7 +771,7 @@ func writeBillExcelStream(c *gin.Context, columns []logExportColumn, run func(co
 	filename := "bill-" + time.Now().Format("20060102-150405") + ".xlsx"
 	c.Writer.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	c.Writer.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
-	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("Cache-Control", "no-store")
 	c.Writer.WriteHeader(http.StatusOK)
 	if err = f.Write(c.Writer); err != nil {
 		// Headers already sent — best effort log; we can't switch to JSON now.
@@ -790,7 +790,7 @@ func writeBillCSVStream(c *gin.Context, columns []logExportColumn, run func(cons
 	filename := "bill-" + time.Now().Format("20060102-150405") + ".csv"
 	c.Writer.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	c.Writer.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
-	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("Cache-Control", "no-store")
 	c.Writer.Header().Set("X-Export-Max-Rows", strconv.Itoa(maxRows))
 	c.Writer.WriteHeader(http.StatusOK)
 
@@ -909,24 +909,12 @@ func dispatchExport(c *gin.Context, columns []logExportColumn, format string, ru
 	}
 }
 
-// ExportAllLogs handles the admin bill export. Filter query params match
-// /api/log/ exactly so the frontend can reuse its existing form-values
-// serializer without translation. format=xlsx (default) or format=csv.
-func ExportAllLogs(c *gin.Context) {
-	logType, _ := strconv.Atoi(c.Query("type"))
-	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
-	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	username := c.Query("username")
-	tokenName := c.Query("token_name")
-	modelName := c.Query("model_name")
-	channel, _ := strconv.Atoi(c.Query("channel"))
-	group := c.Query("group")
-	requestId := c.Query("request_id")
+func exportAllLogFile(c *gin.Context, filter model.LogFilter) {
 	format := resolveExportFormat(c)
 	columns := resolveExportColumns(c.Query("columns"))
 
 	dispatchExport(c, columns, format, func(maxRows int, consume func([]*model.Log) error) (bool, error) {
-		return model.GetAllLogsForExport(logType, startTimestamp, endTimestamp, modelName, username, 0, tokenName, channel, group, requestId, maxRows, func(batch []*model.Log) error {
+		return model.GetAllLogsForExport(filter.Type, filter.StartTimestamp, filter.EndTimestamp, filter.ModelName, filter.Username, 0, filter.TokenName, filter.Channel, filter.Group, filter.RequestId, maxRows, func(batch []*model.Log) error {
 			// seedance 单行化：结算/退款行剔除、预扣行净额化（与使用日志页一致）。
 			model.EnrichSeedanceTaskLogs(batch, true)
 			return consume(applySeedanceExportMerge(batch))
@@ -934,26 +922,13 @@ func ExportAllLogs(c *gin.Context) {
 	})
 }
 
-// ExportUserLogs handles the self-service bill export. It is gated by the
-// admin-controlled LogExportEnabled toggle even when the user is authenticated.
-func ExportUserLogs(c *gin.Context) {
-	if !common.LogExportEnabled {
-		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "导出功能已关闭"})
-		return
-	}
+func exportUserLogFile(c *gin.Context, filter model.LogFilter) {
 	userId := c.GetInt("id")
-	logType, _ := strconv.Atoi(c.Query("type"))
-	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
-	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	tokenName := c.Query("token_name")
-	modelName := c.Query("model_name")
-	group := c.Query("group")
-	requestId := c.Query("request_id")
 	format := resolveExportFormat(c)
 	columns := resolveExportColumns(c.Query("columns"))
 
 	dispatchExport(c, columns, format, func(maxRows int, consume func([]*model.Log) error) (bool, error) {
-		return model.GetUserLogsForExport(userId, logType, startTimestamp, endTimestamp, modelName, tokenName, group, requestId, maxRows, func(batch []*model.Log) error {
+		return model.GetUserLogsForExport(userId, filter.Type, filter.StartTimestamp, filter.EndTimestamp, filter.ModelName, filter.TokenName, filter.Group, filter.RequestId, maxRows, func(batch []*model.Log) error {
 			// seedance 单行化：self 路径不暴露上游任务 ID。
 			model.EnrichSeedanceTaskLogs(batch, false)
 			return consume(applySeedanceExportMerge(batch))

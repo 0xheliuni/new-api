@@ -57,7 +57,16 @@ func validateChannelTaskPluginConfig(ctx context.Context, channelType int, setti
 	case constant.ChannelTypeNewAPI:
 		return nil, nil, common.NewMessage("Task plugin configuration is not supported on New API channels")
 	default:
-		if plugin, found = jsplugin.DefaultRegistry.GetByChannelType(channelType); !found {
+		for _, candidate := range jsplugin.DefaultRegistry.PluginsByChannelType(channelType) {
+			if candidate.Engine.HasExport("validateChannelConfig") {
+				plugin = candidate
+				break
+			}
+			if plugin == nil {
+				plugin = candidate
+			}
+		}
+		if plugin == nil {
 			return nil, nil, common.NewMessage("Channel type {{type}} does not run a task plugin, so a task plugin configuration is not supported", map[string]any{"type": channelType})
 		}
 	}

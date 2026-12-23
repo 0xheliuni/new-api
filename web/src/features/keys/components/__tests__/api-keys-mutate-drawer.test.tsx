@@ -17,13 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { ApiKey } from '../../types'
 
@@ -222,10 +223,9 @@ function addGroupToOrder(
   labelText: 'Group order' | 'Auto group order',
   optionDescription: string
 ): void {
-  const addGroupTrigger =
-    getControlByLabel(labelText).querySelector<HTMLButtonElement>(
-      'button[role="combobox"]'
-    )
+  const addGroupTrigger = getControlByLabel(
+    labelText
+  ).querySelector<HTMLButtonElement>('button[role="combobox"]')
   if (!addGroupTrigger) {
     throw new Error(`Expected ${labelText} combobox`)
   }
@@ -274,6 +274,26 @@ describe('API keys mutate drawer group modes', () => {
       expect(payload.auto_groups).toEqual([])
       expect(payload.cross_group_retry).toBe(true)
     }
+  })
+
+  test('reverts a concrete group back to Follow user group and sends an empty group', async () => {
+    const createdPayloads: Array<Record<string, unknown>> = []
+    const fixture = { groups: groupsWithAuto, defaultUseAutoGroup: true }
+    installApiFixtures(fixture, createdPayloads)
+    await renderDrawer(fixture)
+
+    fireEvent.click(groupModeButton('Single group'))
+    selectComboboxOption(getControlByLabel('Single group'), 'Priority access')
+    fireEvent.click(groupModeButton('Follow user group'))
+    expect(groupModeButton('Follow user group')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+
+    changeInput(getControlByLabel('Name'), 'inherit')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(createdPayloads).toHaveLength(1))
+    expect(createdPayloads[0]?.group).toBe('')
   })
 
   test('customizing the Auto order switches to multiple groups and keeps the list across mode changes', async () => {
@@ -373,6 +393,7 @@ describe('API keys mutate drawer group modes', () => {
         model_limits_enabled: false,
         model_limits: '',
         allow_ips: '',
+        allow_user_quota_query: true,
       },
     }
     installApiFixtures(fixture, savedPayloads)
@@ -388,5 +409,154 @@ describe('API keys mutate drawer group modes', () => {
     expect(savedPayloads[0]?.group).toBe('auto')
     expect(savedPayloads[0]?.auto_groups).toEqual(['vip', 'default'])
     expect(savedPayloads[0]?.cross_group_retry).toBe(true)
+  })
+})
+
+describe('API key expiry across editing sessions', () => {
+  test.each(['close', 'save'] as const)(
+    'keeps an uncached key non-expiring after %s of a key with an expiry',
+    async (finish) => {
+      installApiFixtures(
+        { groups: groupsWithAuto, defaultUseAutoGroup: true },
+        []
+      )
+      const first: ApiKey = {
+        id: 1,
+        name: 'expiring',
+        key: '',
+        status: 1,
+        remain_quota: 0,
+        used_quota: 0,
+        unlimited_quota: true,
+        expired_time: 2000000000,
+        created_time: 1,
+        accessed_time: 0,
+        group: 'default',
+        auto_groups: [],
+        cross_group_retry: false,
+        model_limits_enabled: false,
+        model_limits: '',
+        allow_ips: '',
+        allow_user_quota_query: true,
+      }
+      const second = { ...first, id: 2, name: 'non-expiring', expired_time: -1 }
+      let resolveDetail!: (value: { data: unknown }) => void
+      const detail = new Promise<{ data: unknown }>((resolve) => {
+        resolveDetail = resolve
+      })
+      const getFixture = apiClient.get
+      const get = vi.spyOn(apiClient, 'get').mockImplementation((url) => {
+        if (url === '/api/token/1') {
+          return Promise.resolve({ data: { success: true, data: first } })
+        }
+        if (url === '/api/token/2') return detail
+        return getFixture(url)
+      })
+      const put = vi
+        .spyOn(api, 'put')
+        .mockResolvedValue({ data: { success: true } })
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      renderedDrawer = { queryClient }
+      const close = vi.fn()
+      const tree = (currentRow: ApiKey, open: boolean) => (
+        <QueryClientProvider client={queryClient}>
+          <I18nextProvider i18n={i18n}>
+            <ApiKeysProvider>
+              <ApiKeysMutateDrawer
+                open={open}
+                currentRow={currentRow}
+                onOpenChange={close}
+              />
+            </ApiKeysProvider>
+          </I18nextProvider>
+        </QueryClientProvider>
+      )
+      const view = render(tree(first, true))
+      await waitFor(() =>
+        expect(findButton('Save changes', true)).toBeEnabled()
+      )
+      await waitFor(() => expect(screen.getByLabelText('Time')).toBeEnabled())
+
+      if (finish === 'save') {
+        fireEvent.click(findButton('Save changes', true))
+        await waitFor(() => expect(put).toHaveBeenCalled())
+        expect(put.mock.calls[0][1]).toMatchObject({
+          id: 1,
+          expired_time: 2000000000,
+        })
+      } else {
+        fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[0])
+      }
+      await waitFor(() => expect(close.mock.calls[0]?.[0]).toBe(false))
+      view.rerender(tree(first, false))
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      )
+      view.rerender(tree(second, true))
+      await waitFor(() => expect(get).toHaveBeenCalledWith('/api/token/2'))
+      expect(findButton('Save changes', true)).toBeDisabled()
+      await act(async () =>
+        resolveDetail({ data: { success: true, data: second } })
+      )
+      await waitFor(() =>
+        expect(findButton('Save changes', true)).toBeEnabled()
+      )
+      expect(
+        screen.getByRole('button', { name: 'Expiration Time' })
+      ).toHaveTextContent('Never expires')
+      expect(screen.getByLabelText('Time')).toBeDisabled()
+      fireEvent.click(findButton('Save changes', true))
+      await waitFor(() =>
+        expect(put).toHaveBeenLastCalledWith(
+          '/api/token/',
+          expect.objectContaining({ id: 2, expired_time: -1 })
+        )
+      )
+    }
+  )
+
+  test.each(['Never', 'Clear'])(
+    'submits a non-expiring key when its date is cleared with %s',
+    async (action) => {
+      const payloads: Array<Record<string, unknown>> = []
+      const fixture = { groups: groupsWithAuto, defaultUseAutoGroup: true }
+      installApiFixtures(fixture, payloads)
+      await renderDrawer(fixture)
+      changeInput(getControlByLabel('Name'), 'no-expiry')
+      fireEvent.click(screen.getByRole('button', { name: '1 Month' }))
+      expect(screen.getByLabelText('Time')).toBeEnabled()
+      fireEvent.click(screen.getByRole('button', { name: action }))
+      expect(
+        screen.getByRole('button', { name: 'Expiration Time' })
+      ).toHaveTextContent('Never expires')
+      expect(screen.getByLabelText('Time')).toBeDisabled()
+      fireEvent.click(findButton('Save changes', true))
+      await waitFor(() => expect(payloads).toHaveLength(1))
+      expect(payloads[0]?.expired_time).toBe(-1)
+    }
+  )
+})
+
+describe('API keys mutate drawer user quota query switch', () => {
+  test('sends false for a new key after the switch, which starts on, is turned off', async () => {
+    const createdPayloads: Array<Record<string, unknown>> = []
+    const fixture = { groups: groupsWithAuto, defaultUseAutoGroup: true }
+    installApiFixtures(fixture, createdPayloads)
+    await renderDrawer(fixture)
+
+    fireEvent.click(findButton('Advanced Settings', true))
+    const quotaQuerySwitch = await screen.findByRole('switch', {
+      name: 'Allow querying user quota',
+    })
+    expect(quotaQuerySwitch).toBeChecked()
+    fireEvent.click(quotaQuerySwitch)
+    expect(quotaQuerySwitch).not.toBeChecked()
+
+    changeInput(getControlByLabel('Name'), 'no-user-quota')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(createdPayloads).toHaveLength(1))
+    expect(createdPayloads[0]?.allow_user_quota_query).toBe(false)
   })
 })

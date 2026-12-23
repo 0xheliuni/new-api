@@ -13,13 +13,14 @@ package dto
 // 非指针的 string 字段（Username/Password/DisplayName/Remark）维持非指针，
 // 因为对它们而言"空字符串"和"未传"在业务上含义相同。
 type CreateUserRequest struct {
-	Username    string  `json:"username"`
-	Password    string  `json:"password"`
-	DisplayName string  `json:"display_name"`
-	Role        int     `json:"role"`
-	Group       *string `json:"group,omitempty"`
-	Quota       *int    `json:"quota,omitempty"`
-	Remark      string  `json:"remark,omitempty"`
+	Username         string                     `json:"username"`
+	Password         string                     `json:"password"`
+	DisplayName      string                     `json:"display_name"`
+	Role             int                        `json:"role"`
+	AdminPermissions map[string]map[string]bool `json:"admin_permissions,omitempty"`
+	Group            *string                    `json:"group,omitempty"`
+	Quota            *int                       `json:"quota,omitempty"`
+	Remark           string                     `json:"remark,omitempty"`
 	// BillingAccount 可选的客户账户：授信填授信额度，预付填预付金额（保存为第一笔收款）。
 	BillingAccount *CreateUserBillingAccount `json:"billing_account,omitempty"`
 }

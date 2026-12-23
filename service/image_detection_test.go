@@ -291,7 +291,7 @@ func TestGetAllLogsAttachesImageDetectionSteps(t *testing.T) {
 		DurationMs:    3210,
 	}))
 
-	logs, _, err := model.GetAllLogs(model.LogTypeConsume, 0, 0, "", "", "", 0, 10, 0, "", "", "")
+	logs, _, err := model.GetAllLogs(model.LogFilter{Type: model.LogTypeConsume}, 0, 10)
 
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
@@ -326,7 +326,7 @@ func TestGetAllLogsAttachesImageDetectionFailureReasons(t *testing.T) {
 		"provenance_error_detail": "detail text",
 	}))
 
-	logs, _, err := model.GetAllLogs(model.LogTypeConsume, 0, 0, "", "", "", 0, 10, 0, "", "", "")
+	logs, _, err := model.GetAllLogs(model.LogFilter{Type: model.LogTypeConsume}, 0, 10)
 
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
@@ -567,7 +567,7 @@ func TestProcessPendingSynthIDRecordsKeepsEachProvenanceSignal(t *testing.T) {
 
 	ProcessPendingSynthIDRecords(context.Background(), 10, nil)
 
-	logs, _, err := model.GetAllLogs(model.LogTypeConsume, 0, 0, "", "", "", 0, 10, 0, "", "", "")
+	logs, _, err := model.GetAllLogs(model.LogFilter{Type: model.LogTypeConsume}, 0, 10)
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
 	var other struct {
@@ -757,7 +757,7 @@ func TestGetUserLogsHidesImageDetection(t *testing.T) {
 	}).Error)
 	insertRetainedImageRecord(t, "req-user", 1793188800)
 
-	logs, _, err := model.GetUserLogs(7, model.LogTypeConsume, 0, 0, "", "", 0, 10, "", "", "")
+	logs, _, err := model.GetUserLogs(7, model.LogFilter{Type: model.LogTypeConsume}, 0, 10)
 
 	require.NoError(t, err)
 	require.Len(t, logs, 1)

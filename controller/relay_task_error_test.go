@@ -21,6 +21,7 @@ func runRespondTaskError(t *testing.T, path string, taskErr *dto.TaskError) *htt
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set("Accept-Language", "zh-CN")
 	c.Request = req
 	respondTaskError(c, taskErr)
 	return w

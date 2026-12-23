@@ -37,7 +37,7 @@ import { channelSchema, type Channel } from '../../types'
 import { useChannelsColumns } from '../channels-columns'
 import { ChannelsProvider } from '../channels-provider'
 
-function ExampleAutoDisabledStatusCell(props: { channel: Channel }) {
+function ExampleChannelCell(props: { channel: Channel; column: string }) {
   const table = useReactTable({
     data: [props.channel],
     columns: useChannelsColumns({ enableSelection: false }),
@@ -46,7 +46,7 @@ function ExampleAutoDisabledStatusCell(props: { channel: Channel }) {
   const cell = table
     .getRowModel()
     .rows[0]?.getAllCells()
-    .find((item) => item.column.id === 'status')
+    .find((item) => item.column.id === props.column)
 
   return cell ? flexRender(cell.column.columnDef.cell, cell.getContext()) : null
 }
@@ -71,7 +71,7 @@ test('keeps the long string inside the status tooltip is wrapped when show', asy
   render(
     <QueryClientProvider client={queryClient}>
       <ChannelsProvider>
-        <ExampleAutoDisabledStatusCell channel={channelItem} />
+        <ExampleChannelCell channel={channelItem} column='status' />
       </ChannelsProvider>
     </QueryClientProvider>
   )
@@ -126,7 +126,7 @@ async function renderStatusCell(
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={queryClient}>
         <ChannelsProvider>
-          <ExampleAutoDisabledStatusCell channel={channel} />
+          <ExampleChannelCell channel={channel} column='status' />
         </ChannelsProvider>
       </QueryClientProvider>
     </I18nextProvider>
@@ -255,4 +255,31 @@ test('a failed cooldowns request shows no badge, keeps the status, and does not 
   expect(toastError).not.toHaveBeenCalled()
   expect(screen.queryByText('Cooling down')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Cooling down' })).toBeNull()
+})
+
+test('the name cell warns about overrides even when their values are hidden', () => {
+  const channel = channelSchema.parse({
+    id: 2,
+    type: 1,
+    key: '',
+    name: 'Restricted',
+    status: 1,
+    created_time: 1,
+    test_time: 0,
+    response_time: 0,
+    balance_updated_time: 0,
+    setting: 'null',
+    param_override: null,
+    has_param_override: true,
+  })
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChannelsProvider>
+        <ExampleChannelCell channel={channel} column='name' />
+      </ChannelsProvider>
+    </QueryClientProvider>
+  )
+  expect(
+    screen.getByLabelText('Override request parameters')
+  ).toBeInTheDocument()
 })

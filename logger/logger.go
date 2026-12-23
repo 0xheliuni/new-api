@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -26,9 +27,8 @@ const (
 
 const maxLogCount = 1000000
 
-var logCount int
+var logCount atomic.Uint64
 var setupLogLock sync.Mutex
-var setupLogWorking bool
 var currentLogPath string
 var currentLogPathMu sync.RWMutex
 var currentLogFile *os.File
@@ -40,9 +40,6 @@ func GetCurrentLogPath() string {
 }
 
 func SetupLogger() {
-	defer func() {
-		setupLogWorking = false
-	}()
 	if *common.LogDir != "" {
 		ok := setupLogLock.TryLock()
 		if !ok {
@@ -71,6 +68,23 @@ func SetupLogger() {
 		}
 		common.LogWriterMu.Unlock()
 	}
+}
+
+// CloseLogFile detaches the active file from both writers before closing it.
+func CloseLogFile() error {
+	setupLogLock.Lock()
+	defer setupLogLock.Unlock()
+	currentLogPathMu.Lock()
+	file := currentLogFile
+	currentLogPath, currentLogFile = "", nil
+	currentLogPathMu.Unlock()
+	if file == nil {
+		return nil
+	}
+	common.LogWriterMu.Lock()
+	defer common.LogWriterMu.Unlock()
+	gin.DefaultWriter, gin.DefaultErrorWriter = os.Stdout, os.Stderr
+	return file.Close()
 }
 
 func LogInfo(ctx context.Context, msg string) {
@@ -111,11 +125,11 @@ func logHelper(ctx context.Context, level string, msg string) {
 	}
 	_, _ = fmt.Fprintf(writer, "[%s] %v | %s | %s \n", level, now.Format("2006/01/02 - 15:04:05"), id, msg)
 	common.LogWriterMu.RUnlock()
-	logCount++ // we don't need accurate count, so no lock here
-	if logCount > maxLogCount && !setupLogWorking {
-		logCount = 0
-		setupLogWorking = true
+	// Only the caller crossing the threshold starts rotation. Leave the
+	// count above the threshold until the writer has been replaced.
+	if logCount.Add(1) == maxLogCount+1 {
 		gopool.Go(func() {
+			defer logCount.Store(0)
 			SetupLogger()
 		})
 	}

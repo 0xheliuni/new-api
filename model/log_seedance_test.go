@@ -35,7 +35,7 @@ func TestGetLogs_HidesSeedanceSettleRefundRows(t *testing.T) {
 	// 普通聊天日志保留
 	mk(LogTypeConsume, "gpt-4o", ``)
 
-	logs, total, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, total, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, total, "count 必须同步排除")
 	models := map[string]int{}
@@ -47,7 +47,7 @@ func TestGetLogs_HidesSeedanceSettleRefundRows(t *testing.T) {
 	assert.Equal(t, 1, models["gpt-4o"])
 
 	// self 路径同规则
-	ulogs, utotal, err := GetUserLogs(1, LogTypeUnknown, 0, 0, "", "", 0, 100, "", "", "")
+	ulogs, utotal, err := GetUserLogs(1, LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, utotal)
 	assert.Len(t, ulogs, 3)
@@ -72,7 +72,7 @@ func TestEnrichSeedance_SuccessWithSettle(t *testing.T) {
 		Other: `{"billing_stage":"settle","task_id":"vt1","pre_consumed_quota":100,"actual_quota":150,"video_tokens":123}`,
 	}).Error)
 
-	logs, _, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, _, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 1, "settle 行已隐藏")
 	ti := logs[0].TaskInfo
@@ -110,7 +110,7 @@ func TestEnrichSeedance_FailureRefundAndSelfPath(t *testing.T) {
 		Other: `{"billing_stage":"refund","task_id":"vt2","reason":"content policy"}`,
 	}).Error)
 
-	logs, _, err := GetUserLogs(1, LogTypeUnknown, 0, 0, "", "", 0, 100, "", "", "")
+	logs, _, err := GetUserLogs(1, LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
 	ti := logs[0].TaskInfo
@@ -147,7 +147,7 @@ func TestEnrichSeedance_InProgressAndOrphan(t *testing.T) {
 		Other: `{"billing_stage":"settle","task_id":"gone","pre_consumed_quota":100,"actual_quota":120}`,
 	}).Error)
 
-	logs, _, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, _, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 2)
 	byReq := map[string]*Log{}
@@ -208,7 +208,7 @@ func TestEnrichSeedance_RequestParamsFromInput(t *testing.T) {
 		Other: `{"is_task":true,"billing_stage":"pre_consume","task_id":"vp3","group_ratio":1}`,
 	}).Error)
 
-	logs, _, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, _, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 3)
 	byReq := map[string]*Log{}
@@ -257,7 +257,7 @@ func TestEnrichSeedance_SuccessNeverHasFailReason(t *testing.T) {
 		Other:   `{"billing_stage":"refund","task_id":"ok-1","pre_consumed_quota":2875,"actual_quota":1252}`,
 	}).Error)
 
-	logs, _, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, _, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
 	ti := logs[0].TaskInfo
@@ -283,7 +283,7 @@ func TestEnrichSeedance_OrphanSettleRefundNotFailure(t *testing.T) {
 		Other:   `{"billing_stage":"refund","task_id":"gone-s","pre_consumed_quota":2875,"actual_quota":1252}`,
 	}).Error)
 
-	logs, _, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, _, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
 	ti := logs[0].TaskInfo
@@ -309,7 +309,7 @@ func TestEnrichSeedance_OrphanFailReasonFromSiblingContent(t *testing.T) {
 		Other: `{"billing_stage":"refund","task_id":"gone-1","pre_consumed_quota":100,"actual_quota":0}`,
 	}).Error)
 
-	logs, _, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, _, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
 	ti := logs[0].TaskInfo
@@ -336,7 +336,7 @@ func TestEnrichSeedance_ElapsedAndResultURL(t *testing.T) {
 		Other: `{"is_task":true,"billing_stage":"pre_consume","task_id":"vt-el","group_ratio":1}`,
 	}).Error)
 
-	logs, _, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, _, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
 	ti := logs[0].TaskInfo
@@ -346,7 +346,7 @@ func TestEnrichSeedance_ElapsedAndResultURL(t *testing.T) {
 	assert.Equal(t, tosURL, ti.ResultUrl)
 
 	// self 路径与上游任务 ID 同门控：不暴露上游地址
-	ulogs, _, err := GetUserLogs(1, LogTypeUnknown, 0, 0, "", "", 0, 100, "", "", "")
+	ulogs, _, err := GetUserLogs(1, LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, ulogs, 1)
 	require.NotNil(t, ulogs[0].TaskInfo)
@@ -360,7 +360,7 @@ func TestEnrichSeedance_NoElapsedWhenUnfinished(t *testing.T) {
 	clearLogsAndTasks(t)
 	require.NoError(t, DB.Create(&Task{
 		TaskID: "vt-run", UserId: 1, Status: TaskStatusInProgress, Progress: "30%", Quota: 100,
-		SubmitTime: 1_700_000_000,
+		SubmitTime:  1_700_000_000,
 		PrivateData: TaskPrivateData{RequestId: "req-run"},
 	}).Error)
 	require.NoError(t, DB.Create(&Task{
@@ -378,7 +378,7 @@ func TestEnrichSeedance_NoElapsedWhenUnfinished(t *testing.T) {
 	mk("req-run", "vt-run")
 	mk("req-fail", "vt-fail")
 
-	logs, _, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, _, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 2)
 	byReq := map[string]*Log{}

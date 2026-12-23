@@ -155,6 +155,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/option/":                                           accessTokenScopeRule("option:write"),
 	"PUT /api/option/passkey/domains":                            accessTokenScopeRule("option:write"),
 	"GET /api/option/model_pricing":                              accessTokenScopeRule("option:read"),
+	"GET /api/option/model_pricing/issues":                       accessTokenScopeRule("option:read"),
 	"PATCH /api/option/model_pricing":                            accessTokenScopeRule("option:write"),
 	"POST /api/option/model_pricing/convert":                     accessTokenScopeRule("option:read"),
 	"POST /api/option/model_pricing/preview":                     accessTokenScopeRule("option:read"),
@@ -191,6 +192,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/system-task/current":                 accessTokenScopeRule("ops:read"),
 	"GET /api/system-task/:task_id":                accessTokenScopeRule("ops:read"),
 	"GET /api/system-info/instances":               accessTokenScopeRule("ops:read"),
+	"GET /api/system-info/sync":                    accessTokenScopeRule("ops:read"),
 	"DELETE /api/system-info/stale-instances":      accessTokenScopeRule("ops:write"),
 	"DELETE /api/system-info/instances/:node_name": accessTokenScopeRule("ops:write"),
 
@@ -214,6 +216,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/plugin/task/:key/status":              accessTokenScopeRule("plugin:write"),
 	"POST /api/plugin/task/:key/dryrun":              accessTokenScopeRule("plugin:write"),
 	"DELETE /api/plugin/task/:key/versions/:version": accessTokenScopeRule("plugin:write"),
+	// router/api-router.go: /api/request_plugin
+	"PUT /api/request_plugin/instances": accessTokenScopeRule("plugin:write"),
+	"POST /api/request_plugin/dry_run":  accessTokenScopeRule("plugin:write"),
 
 	// router/channel-router.go: the key route is RootAuth, not Casbin-guarded.
 	"POST /api/channel/:id/key": accessTokenScopeRule(service.AccessTokenScopeOf(authz.ChannelSecretView)),
@@ -266,7 +271,10 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/log/bill/statement":               accessTokenScopeRule("billing:read"),
 	"GET /api/log/bill/customers":               accessTokenScopeRule("billing:read"),
 	"GET /api/log/self/bill/statement":          accessTokenScopeRule("usage:read"),
+	"GET /api/log/export":                       accessTokenScopeRule("log:read"),
+	"GET /api/log/self/export":                  accessTokenScopeRule("usage:read"),
 	"GET /api/data/":                            accessTokenScopeRule("log:read"),
+	"GET /api/data/perf-metrics/summary":        accessTokenScopeRule("log:read"),
 	"GET /api/data/users":                       accessTokenScopeRule("log:read"),
 	"GET /api/data/self":                        accessTokenScopeRule("usage:read"),
 	"GET /api/data/flow":                        accessTokenScopeRule("log:read"),
@@ -278,6 +286,32 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/prefill_group/":      accessTokenScopeRule("group:write"),
 	"PUT /api/prefill_group/":       accessTokenScopeRule("group:write"),
 	"DELETE /api/prefill_group/:id": accessTokenScopeRule("group:write"),
+
+	// The task list has both spellings for the classic and new consoles.
+	"GET /api/task/":                    accessTokenScopeRule("log:read"),
+	"GET /api/status/availability":      accessTokenScopeRule("log:read"),
+	"GET /api/status/availability/rpm":  accessTokenScopeRule("log:read"),
+	"GET /api/option/video_promo_tiers": accessTokenScopeRule("option:read"),
+
+	// These operations have no dedicated token scopes. Do not grant them
+	// implicitly to holders of general read or write scopes.
+	"GET /api/user/auto/preview":           accessTokenSessionRule,
+	"POST /api/task/:id/transfer":          accessTokenSessionRule,
+	"GET /api/volc_asset/self":             accessTokenSessionRule,
+	"GET /api/volc_asset/self/quota":       accessTokenSessionRule,
+	"GET /api/volc_asset/":                 accessTokenSessionRule,
+	"GET /api/volc_asset/quota":            accessTokenSessionRule,
+	"POST /api/volc_asset/sync":            accessTokenSessionRule,
+	"DELETE /api/volc_asset/:id":           accessTokenSessionRule,
+	"GET /api/cost/overview":               accessTokenSessionRule,
+	"GET /api/cost/users":                  accessTokenSessionRule,
+	"GET /api/cost/models":                 accessTokenSessionRule,
+	"GET /api/cost/channels":               accessTokenSessionRule,
+	"GET /api/cost/channels/:id/versions":  accessTokenSessionRule,
+	"POST /api/cost/channels/:id/versions": accessTokenSessionRule,
+	"PUT /api/cost/channels/:id/price":     accessTokenSessionRule,
+	"PUT /api/cost/versions/:vid":          accessTokenSessionRule,
+	"DELETE /api/cost/versions/:vid":       accessTokenSessionRule,
 
 	// router/api-router.go: /api/mj, /api/task
 	"GET /api/mj/self":                 accessTokenScopeRule("usage:read"),
@@ -299,6 +333,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/models/sync_upstream":        accessTokenScopeRule("model:write"),
 	"POST /api/models/delete":               accessTokenScopeRule("model:write"),
 	"GET /api/models/missing":               accessTokenScopeRule("model:read"),
+	"GET /api/models/square_usage":          accessTokenScopeRule("log:read"),
 	"GET /api/models/":                      accessTokenScopeRule("model:read"),
 	"GET /api/models/search":                accessTokenScopeRule("model:read"),
 	"GET /api/models/:id":                   accessTokenScopeRule("model:read"),

@@ -33,7 +33,7 @@ func TestGetLogs_HidesWan3SettleRefundRows(t *testing.T) {
 	// non-async model settle row must be preserved
 	mk(LogTypeConsume, "gpt-4o", `{"billing_stage":"settle","task_id":"g1"}`)
 
-	logs, total, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, total, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	// 2 wan3.0 pre_consume + 1 gpt-4o settle = 3
 	assert.EqualValues(t, 3, total, "wan3.0 settle/refund rows must be hidden, count must be 3")
@@ -46,7 +46,7 @@ func TestGetLogs_HidesWan3SettleRefundRows(t *testing.T) {
 	assert.Equal(t, 1, models["gpt-4o"], "non-async settle row must be preserved")
 
 	// self path: same rule
-	ulogs, utotal, err := GetUserLogs(1, LogTypeUnknown, 0, 0, "", "", 0, 100, "", "", "")
+	ulogs, utotal, err := GetUserLogs(1, LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	assert.EqualValues(t, 3, utotal)
 	assert.Len(t, ulogs, 3)
@@ -90,7 +90,7 @@ func TestEnrichWan3_SuccessWithSettle(t *testing.T) {
 		Other:     `{"billing_stage":"settle","task_id":"wt10","pre_consumed_quota":100,"actual_quota":150}`,
 	}).Error)
 
-	logs, _, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, _, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 1, "settle row must be hidden")
 	ti := logs[0].TaskInfo
@@ -134,7 +134,7 @@ func TestEnrichWan3_DurationNegativeOne(t *testing.T) {
 		Other:     `{"is_task":true,"billing_stage":"pre_consume","task_id":"wt11","group_ratio":1}`,
 	}).Error)
 
-	logs, _, err := GetAllLogs(LogTypeUnknown, 0, 0, "", "", "", 0, 100, 0, "", "", "")
+	logs, _, err := GetAllLogs(LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 1)
 	ti := logs[0].TaskInfo
@@ -179,7 +179,7 @@ func TestEnrichWan3_FailureRefund(t *testing.T) {
 		Content:   "content policy violation",
 	}).Error)
 
-	logs, _, err := GetUserLogs(1, LogTypeUnknown, 0, 0, "", "", 0, 100, "", "", "")
+	logs, _, err := GetUserLogs(1, LogFilter{Type: LogTypeUnknown}, 0, 100)
 	require.NoError(t, err)
 	require.Len(t, logs, 1, "refund row must be hidden")
 	ti := logs[0].TaskInfo

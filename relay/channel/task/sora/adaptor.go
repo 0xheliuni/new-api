@@ -383,7 +383,7 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 	}
 	// 上游错误信息脱敏后透传（URL/IP/域名 mask），其余字段原样返回。
 	if msg := gjson.GetBytes(data, "error.message"); msg.Exists() && msg.String() != "" {
-		if data, err = sjson.SetBytes(data, "error.message", common.MaskSensitiveInfo(msg.String())); err != nil {
+		if data, err = sjson.SetBytes(data, "error.message", common.MaskTaskError(msg.String())); err != nil {
 			return nil, errors.Wrap(err, "mask error message failed")
 		}
 	}
